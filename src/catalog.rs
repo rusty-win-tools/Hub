@@ -6,6 +6,20 @@ pub struct Product {
     pub icon: &'static [u8],
 }
 
+impl Product {
+    // Only link directly to published listings, not name reservations.
+    pub fn store_id(self) -> Option<&'static str> {
+        match self.name {
+            "Clear" => Some("9P7B2RV38ZGX"),
+            "Orbit" => Some("9P3R92J5B31C"),
+            "Peek" => Some("9NNW0VW124XC"),
+            "Pulse" => Some("9NR03NNJ4XMW"),
+            "Relay" => Some("9PPNR2TW88CD"),
+            _ => None,
+        }
+    }
+}
+
 macro_rules! app {
     ($name:literal, $detail:literal, $group:literal $(,)?) => {
         Product {

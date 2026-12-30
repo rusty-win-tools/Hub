@@ -10,6 +10,10 @@ use std::{
     process::{Command, Stdio},
     ptr::null_mut,
 };
+use windows::Win32::{
+    Foundation::{APPMODEL_ERROR_NO_PACKAGE, WIN32_ERROR},
+    Storage::Packaging::Appx::GetCurrentPackageFullName,
+};
 use windows_sys::Win32::{
     Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
     System::{
@@ -20,6 +24,50 @@ use windows_sys::Win32::{
 
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
+#[derive(Clone)]
+pub struct Portable(PathBuf);
+
+impl Portable {
+    pub fn detect(local: PathBuf) -> Option<Self> {
+        let status = unsafe { GetCurrentPackageFullName(&mut 0, None) };
+        Self::for_status(local, status)
+    }
+
+    fn for_status(local: PathBuf, status: WIN32_ERROR) -> Option<Self> {
+        // A package or an inconclusive identity check must never enable EXE management.
+        (status == APPMODEL_ERROR_NO_PACKAGE).then_some(Self(local))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.0
+    }
+
+    pub fn installed(&self, product: Product) -> Result<Option<Version>> {
+        let path = target(self, product);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        inspect(&path, product)
+            .map(Some)
+            .with_context(|| path.display().to_string())
+    }
+
+    pub fn latest(&self, product: Product) -> Result<Package> {
+        let output = github()
+            .args([
+                "api",
+                &format!("repos/rusty-win-tools/{}/releases/latest", product.name),
+            ])
+            .output()
+            .context(NEED_CLI)?;
+        ensure!(
+            output.status.success(),
+            "No accessible release. Check repository access and gh sign-in."
+        );
+        select(product, native_arch(), &output.stdout)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(pub u16, pub u16, pub u16);
 
@@ -29,7 +77,7 @@ impl std::fmt::Display for Version {
     }
 }
 
-fn version(input: &str) -> Result<Version> {
+pub fn version(input: &str) -> Result<Version> {
     let mut parts = input.split('.');
     let mut next = || -> Result<u16> {
         let word = parts.next().context("Incomplete version")?;
@@ -108,7 +156,7 @@ fn query<'a>(data: &'a [u8], key: &str) -> Result<&'a [u16]> {
     Ok(unsafe { std::slice::from_raw_parts(ptr.cast(), len) })
 }
 
-pub fn inspect(path: &Path, product: Product) -> Result<Version> {
+fn inspect(path: &Path, product: Product) -> Result<Version> {
     validate_pe(&mut File::open(path)?, native_arch())?;
     let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     let n = unsafe { GetFileVersionInfoSizeW(wide.as_ptr(), null_mut()) };
@@ -202,23 +250,9 @@ fn github() -> Command {
 const NEED_CLI: &str =
     "Install GitHub CLI (gh) and sign in with repository access, or import a local EXE";
 
-pub fn latest(product: Product) -> Result<Package> {
-    let output = github()
-        .args([
-            "api",
-            &format!("repos/rusty-win-tools/{}/releases/latest", product.name),
-        ])
-        .output()
-        .context(NEED_CLI)?;
-    ensure!(
-        output.status.success(),
-        "No accessible release. Check repository access and gh sign-in."
-    );
-    select(product, native_arch(), &output.stdout)
-}
-
-pub fn target(local: &Path, p: Product) -> PathBuf {
+pub fn target(local: &Portable, p: Product) -> PathBuf {
     local
+        .root()
         .join("Rusty")
         .join("apps")
         .join(p.name)
@@ -242,7 +276,7 @@ pub enum Source {
     Local(PathBuf),
 }
 
-pub fn install(local: &Path, product: Product, source: Source) -> Result<Version> {
+pub fn install(local: &Portable, product: Product, source: Source) -> Result<Version> {
     let dest = target(local, product);
     let parent = dest.parent().context("No app directory")?;
     fs::create_dir_all(parent)?;
@@ -298,13 +332,13 @@ pub fn install(local: &Path, product: Product, source: Source) -> Result<Version
     Ok(expected)
 }
 
-pub fn remove(local: &Path, product: Product) -> Result<()> {
+pub fn remove(local: &Portable, product: Product) -> Result<()> {
     let path = target(local, product);
     inspect(&path, product)?;
     fs::remove_file(path).context("Close this app before removing it")
 }
 
-pub fn launch(local: &Path, product: Product, args: &[PathBuf]) -> Result<()> {
+pub fn launch(local: &Portable, product: Product, args: &[PathBuf]) -> Result<()> {
     let file = target(local, product);
     inspect(&file, product)?;
     Command::new(&file)
@@ -322,10 +356,32 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn only_a_confirmed_unpackaged_process_can_manage_exes() {
+        use windows::Win32::Foundation::{
+            ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS,
+        };
+        for status in [
+            ERROR_SUCCESS,
+            ERROR_INSUFFICIENT_BUFFER,
+            ERROR_ACCESS_DENIED,
+        ] {
+            assert!(Portable::for_status(PathBuf::new(), status).is_none());
+        }
+        let portable =
+            Portable::for_status(PathBuf::from(r"C:\Example"), APPMODEL_ERROR_NO_PACKAGE).unwrap();
+        let shelf = *APPS.iter().find(|a| a.name == "Shelf").unwrap();
+        assert_eq!(
+            target(&portable, shelf),
+            Path::new(r"C:\Example\Rusty\apps\Shelf\Shelf.exe")
+        );
+    }
+
+    #[test]
     #[ignore = "set RUSTY_HUB_TEST_APPS to a path list of local release executables"]
     fn import_named_builds_offline() -> Result<()> {
         let list = std::env::var_os("RUSTY_HUB_TEST_APPS").context("No test builds supplied")?;
         let root = tempfile::tempdir()?;
+        let portable = Portable::detect(root.path().to_owned()).context("Not portable")?;
         for file in std::env::split_paths(&list) {
             let name = file
                 .file_stem()
@@ -336,10 +392,10 @@ mod tests {
                 .find(|app| app.name == name)
                 .with_context(|| format!("{name} not in Hub"))?;
             let installed =
-                install(root.path(), app, Source::Local(file.clone())).context(app.name)?;
-            assert_eq!(inspect(&target(root.path(), app), app)?, installed);
-            remove(root.path(), app)?;
-            assert!(file.is_file() && !target(root.path(), app).exists());
+                install(&portable, app, Source::Local(file.clone())).context(app.name)?;
+            assert_eq!(portable.installed(app)?, Some(installed));
+            remove(&portable, app)?;
+            assert!(file.is_file() && portable.installed(app)?.is_none());
         }
         Ok(())
     }
@@ -349,17 +405,19 @@ mod tests {
     fn install_import_and_remove_in_isolation() -> Result<()> {
         let root = tempfile::tempdir()?;
         let local = tempfile::tempdir()?;
+        let first = Portable::detect(root.path().to_owned()).context("Not portable")?;
+        let second = Portable::detect(local.path().to_owned()).context("Not portable")?;
         let app = APPS.iter().find(|a| a.name == "Relay").copied().unwrap();
-        let pkg = latest(app)?;
+        let pkg = first.latest(app)?;
         let expected = pkg.version;
-        let original = target(root.path(), app);
-        let copy = target(local.path(), app);
-        install(root.path(), app, Source::Github(pkg))?;
+        let original = target(&first, app);
+        let copy = target(&second, app);
+        install(&first, app, Source::Github(pkg))?;
         assert_eq!(inspect(&original, app)?, expected);
         assert!(inspect(&original, APPS[0]).is_err());
-        install(local.path(), app, Source::Local(original.clone()))?;
+        install(&second, app, Source::Local(original.clone()))?;
         assert_eq!(inspect(&copy, app)?, expected);
-        remove(local.path(), app)?;
+        remove(&second, app)?;
         assert!(original.is_file() && !copy.exists());
         Ok(())
     }

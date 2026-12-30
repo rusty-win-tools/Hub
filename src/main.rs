@@ -3,11 +3,12 @@
 mod catalog;
 mod packages;
 mod preferences;
+mod store;
 mod views;
 
 use anyhow::{Context as _, Result, ensure};
 use catalog::{APPS, Product};
-use packages::{Package, Source, Version};
+use packages::{Package, Portable, Source, Version};
 use preferences::Preferences;
 use pulse_ui::{self as p, eframe, egui, native::Hotkey};
 use std::{
@@ -84,7 +85,7 @@ enum Event {
 
 struct Hub {
     shell: p::Shell,
-    local: PathBuf,
+    portable: Option<Portable>,
     hwnd: isize,
     tab: usize,
     selected: usize,
@@ -116,7 +117,7 @@ impl Hub {
         };
         let mut hub = Self {
             shell,
-            local,
+            portable: Portable::detect(local),
             hwnd: p::native::window(cc),
             tab: 0,
             selected: 0,
@@ -143,35 +144,46 @@ impl Hub {
         if !hub.files.is_empty() {
             hub.tab = 3;
         }
-        for (i, p) in APPS.iter().enumerate() {
-            hub.refresh(i);
-            if let Some(&key) = hub.prefs.shortcuts.get(p.name)
-                && hub.entries[i].installed.is_some()
-            {
-                match hub.register(&cc.egui_ctx, key) {
-                    Ok(h) => hub.entries[i].shortcut = Some(h),
-                    Err(e) => hub.entries[i].key_issue = Some(e.to_string()),
-                }
-            }
-        }
+        hub.rescan(&cc.egui_ctx);
         hub
     }
 
-    fn refresh(&mut self, i: usize) {
-        let path = packages::target(&self.local, APPS[i]);
-        let entry = &mut self.entries[i];
-        entry.issue = None;
-        entry.installed = if path.is_file() {
-            match packages::inspect(&path, APPS[i]) {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    entry.issue = Some(format!("{}: {e}", path.display()));
-                    None
+    fn rescan(&mut self, ctx: &egui::Context) {
+        for (i, p) in APPS.iter().enumerate() {
+            self.refresh(i);
+            if let Some(&key) = self.prefs.shortcuts.get(p.name)
+                && self.entries[i].installed.is_some()
+                && self.entries[i].shortcut.is_none()
+            {
+                match self.register(ctx, key) {
+                    Ok(h) => {
+                        self.entries[i].shortcut = Some(h);
+                        self.entries[i].key_issue = None;
+                    }
+                    Err(e) => self.entries[i].key_issue = Some(e.to_string()),
                 }
             }
-        } else {
-            None
+        }
+    }
+
+    fn refresh(&mut self, i: usize) {
+        let installed = match &self.portable {
+            Some(local) => local.installed(APPS[i]),
+            None => store::installed(APPS[i]),
         };
+        let entry = &mut self.entries[i];
+        entry.issue = None;
+        entry.installed = match installed {
+            Ok(version) => version,
+            Err(e) => {
+                entry.issue = Some(format!("{e:#}"));
+                None
+            }
+        };
+        if entry.installed.is_none() {
+            entry.shortcut = None;
+            entry.key_issue = None;
+        }
     }
 
     fn register(&self, ctx: &egui::Context, key: char) -> Result<Hotkey> {
@@ -214,7 +226,11 @@ impl Hub {
 
     fn launch(&mut self, i: usize, handoff: bool) {
         let args = if handoff { &self.files[..] } else { &[] };
-        if let Err(e) = packages::launch(&self.local, APPS[i], args) {
+        let result = match &self.portable {
+            Some(local) => packages::launch(local, APPS[i], args),
+            None => store::launch(APPS[i], args),
+        };
+        if let Err(e) = result {
             self.refresh(i);
             self.shell
                 .notice(format!("Could not launch {}: {e:#}", APPS[i].name));
@@ -228,6 +244,9 @@ impl Hub {
     }
 
     fn check(&mut self, ctx: &egui::Context, ids: Vec<usize>) {
+        let Some(local) = self.portable.clone() else {
+            return;
+        };
         if self.work.is_some() || ids.is_empty() {
             return;
         }
@@ -241,10 +260,7 @@ impl Hub {
         let ctx = ctx.clone();
         thread::spawn(move || {
             for i in ids {
-                if tx
-                    .send(Event::Checked(i, packages::latest(APPS[i])))
-                    .is_err()
-                {
+                if tx.send(Event::Checked(i, local.latest(APPS[i]))).is_err() {
                     return;
                 }
                 ctx.request_repaint();
@@ -255,13 +271,17 @@ impl Hub {
     }
 
     fn execute(&mut self, ctx: &egui::Context, change: Change) -> Result<()> {
+        let local = self
+            .portable
+            .as_ref()
+            .context("Manage apps in Microsoft Store")?;
         ensure!(self.work.is_none(), "Wait for the current operation");
         match change {
             Change::Install(i, source) => {
                 let (tx, rx) = mpsc::channel();
                 self.work = Some(rx);
                 let ctx = ctx.clone();
-                let root = self.local.clone();
+                let root = local.clone();
                 self.status = format!("Installing {}...", APPS[i].name);
                 thread::spawn(move || {
                     let result = packages::install(&root, APPS[i], source);
@@ -271,9 +291,8 @@ impl Hub {
                 });
             }
             Change::Remove(i) => {
-                packages::remove(&self.local, APPS[i])?;
+                packages::remove(local, APPS[i])?;
                 self.refresh(i);
-                self.entries[i].shortcut = None;
                 self.status = format!("Removed {}. Settings retained.", APPS[i].name);
                 self.set_key(ctx, i, None)?;
             }
@@ -281,7 +300,7 @@ impl Hub {
                 let mut applied = 0;
                 for (p, entry) in APPS.iter().zip(&self.entries) {
                     if entry.installed.is_some() && preferences::supports_theme(*p) {
-                        preferences::appearance(&self.local, *p, self.light, self.compact)
+                        preferences::appearance(local.root(), *p, self.light, self.compact)
                             .with_context(|| format!("Could not update {}", p.name))?;
                         applied += 1;
                     }

@@ -2,9 +2,9 @@
 
 # Rusty Hub
 
-Install individual Rusty apps, pin the ones you use, and pass files between
-them. Hub is a native Windows desktop app written in Rust. Each other app
-still works on its own.
+Find Rusty apps, pin the ones you use, and pass files between them. Hub is a
+native Windows desktop app written in Rust. Other apps are separate and not
+all catalog entries are available in every market.
 
 **[Download Hub](https://github.com/rusty-win-tools/Hub/releases/latest)** ·
 [Intel / AMD x64](https://github.com/rusty-win-tools/Hub/releases/latest/download/Hub-windows-x64.zip) ·
@@ -13,7 +13,21 @@ still works on its own.
 Extract the ZIP and open `Hub.exe`. Access to a private release requires
 signing in to GitHub with permission to read that repository.
 
-## Add an app
+## Microsoft Store edition
+
+Select an app and choose **Open Microsoft Store**. For entries without a
+confirmed live listing, **Search Microsoft Store** searches by name instead.
+Look for the publisher **Own Apps**. A search may return no matching app.
+Choose **Store updates** to check for updates in Microsoft Store and use
+Windows Settings for removal.
+
+Choose **Rescan** after installing an app. Hub checks the current user's
+registered Rusty packages, not portable copies. Use **Open**, launch
+shortcuts or **Handoff** with an installed package. Each app controls its
+own appearance. This edition never runs GitHub CLI, imports executables or
+installs, replaces or removes other applications.
+
+## Add an app in the portable edition
 
 1. Search **Apps** with Ctrl+F. Select a name for details, or right-click it
    to pin it to the top.
@@ -47,15 +61,16 @@ more items, **Fit** to make upload-sized copies, or **Relay** to prepare a
 transfer. Choose the outputs you want to send in Relay. Opening the files
 does not send them. Clearing the handoff list never deletes originals.
 
-Under **Settings**, assign Ctrl+Alt+Shift plus a letter or digit to a managed
+Under **Settings**, assign Ctrl+Alt+Shift plus a letter or digit to an installed
 app. Shortcuts work while Hub is running and are unregistered on exit. If a
 shortcut is already in use, choose a different key. Ctrl+B collapses the
-sidebar. The appearance panel sets light/dark mode and rail width for the
+sidebar. The portable edition's appearance panel sets light/dark mode and rail width for the
 next launch of compatible managed apps; Pulse and Hub have separate controls.
 
 Hub stores pins and launch shortcuts in `%LOCALAPPDATA%\Hub\library.json`.
-File handoff paths stay in memory. Release queries and downloads happen only
-on request. Hub uses GitHub CLI's existing sign-in and stores no GitHub tokens.
+File handoff paths stay in memory. The portable edition checks GitHub releases
+and downloads only on request using GitHub CLI's existing sign-in. Hub stores
+no GitHub tokens.
 
 ## Build
 

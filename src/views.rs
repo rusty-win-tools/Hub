@@ -30,13 +30,17 @@ impl eframe::App for Hub {
                         .iter()
                         .filter(|s| s.installed.is_some())
                         .count();
-                    let updates = self.entries.iter().filter(|s| s.update()).count();
+                    let source = if self.portable.is_some() {
+                        format!(
+                            "{} updates",
+                            self.entries.iter().filter(|s| s.update()).count()
+                        )
+                    } else {
+                        "Microsoft Store".into()
+                    };
                     ui.label(p::small(
                         t,
-                        format!(
-                            "{count} installed  /  {updates} updates  /  {}",
-                            native_arch()
-                        ),
+                        format!("{count} installed  /  {source}  /  {}", native_arch()),
                     ));
                     ui.separator();
                     ui.add(Label::new(p::small(t, &self.status)).truncate())
@@ -53,34 +57,51 @@ impl eframe::App for Hub {
                 _ => self.library(ui),
             }
         });
-        self.confirm(ctx);
+        if self.portable.is_some() {
+            self.confirm(ctx);
+        }
         self.shell.finish(ctx);
     }
 }
 
 impl Hub {
+    fn store_button(&mut self, ui: &mut Ui, app: Product) -> bool {
+        let label = if app.store_id().is_some() {
+            "Open Microsoft Store"
+        } else {
+            "Search Microsoft Store"
+        };
+        let clicked = ui.button(label).clicked();
+        if clicked && let Err(e) = store::Page::App(app).open() {
+            self.shell.notice(e.to_string());
+        }
+        clicked
+    }
+
     fn settings(&mut self, ui: &mut Ui) {
         let t = self.shell.t;
         ui.heading("Suite settings");
         ScrollArea::vertical().id_salt("settings").show(ui,|ui|{
-            p::panel(ui,t,|ui|{
-                ui.label(p::section("Appearance"));
-                ui.label(p::small(t,"Apply to managed Rusty apps on their next launch. Pulse and Hub keep their own appearance."));
-                ui.horizontal_wrapped(|ui|{
-                    ui.selectable_value(&mut self.light,false,"Dark");
-                    ui.selectable_value(&mut self.light,true,"Light");
-                    ui.checkbox(&mut self.compact,"Compact sidebar");
-                    let available=APPS.iter().zip(&self.entries).any(|(p,e)|e.installed.is_some()&&preferences::supports_theme(*p));
-                    if ui.add_enabled(available && self.work.is_none(),Button::new("Apply to apps")).clicked(){
-                        self.pending=Some(Change::Appearance);
-                    }
+            if self.portable.is_some() {
+                p::panel(ui,t,|ui|{
+                    ui.label(p::section("Appearance"));
+                    ui.label(p::small(t,"Apply to managed Rusty apps on their next launch. Pulse and Hub keep their own appearance."));
+                    ui.horizontal_wrapped(|ui|{
+                        ui.selectable_value(&mut self.light,false,"Dark");
+                        ui.selectable_value(&mut self.light,true,"Light");
+                        ui.checkbox(&mut self.compact,"Compact sidebar");
+                        let available=APPS.iter().zip(&self.entries).any(|(p,e)|e.installed.is_some()&&preferences::supports_theme(*p));
+                        if ui.add_enabled(available && self.work.is_none(),Button::new("Apply to apps")).clicked(){
+                            self.pending=Some(Change::Appearance);
+                        }
+                    });
                 });
-            });
+            }
             p::panel(ui,t,|ui|{
                 ui.label(p::section("Launch shortcuts"));
                 ui.label(p::small(t,"While Hub is open, press Ctrl+Alt+Shift and the key you assign. App-specific shortcuts do not change."));
                 if !self.entries.iter().any(|e|e.installed.is_some()){
-                    ui.label("Install or import an app to assign a shortcut.");
+                    ui.label("Install an app, then choose Rescan in Apps to assign a shortcut.");
                 }
                 for (i,app) in APPS.iter().enumerate(){
                     if self.entries[i].installed.is_none(){continue;}
@@ -102,10 +123,15 @@ impl Hub {
                 }
             });
             p::panel(ui,t,|ui|{
-                ui.label(p::section("Managed copies"));
-                ui.label(self.local.join("Rusty").join("apps").display().to_string());
-                ui.label(p::small(t,"Hub manages its own portable copies, not Store installations. To check private releases, install GitHub CLI and sign in with access to rusty-win-tools. No account is needed for local imports."));
-                ui.hyperlink_to("GitHub CLI","https://cli.github.com/");
+                if let Some(local) = &self.portable {
+                    ui.label(p::section("Managed copies"));
+                    ui.label(local.root().join("Rusty").join("apps").display().to_string());
+                    ui.label(p::small(t,"Hub manages its own portable copies, not Store installations. To check private releases, install GitHub CLI and sign in with access to rusty-win-tools. No account is needed for local imports."));
+                    ui.hyperlink_to("GitHub CLI","https://cli.github.com/");
+                } else {
+                    ui.label(p::section("Microsoft Store apps"));
+                    ui.label(p::small(t,"Get apps and updates in Microsoft Store. Choose Rescan in Apps after an installation. Each app manages its own appearance. Uninstall apps in Windows Settings."));
+                }
             });
         });
     }
@@ -184,7 +210,18 @@ impl Hub {
                         {
                             self.launch(i, true);
                         }
-                    } else if ui.button(format!("Get {}", app.name)).clicked() {
+                    } else if ui
+                        .button(format!(
+                            "{} {}",
+                            if self.portable.is_some() {
+                                "Get"
+                            } else {
+                                "Find"
+                            },
+                            app.name
+                        ))
+                        .clicked()
+                    {
                         self.selected = i;
                         self.group = 0;
                         self.pinned_only = false;
@@ -253,37 +290,45 @@ impl Hub {
         } else {
             NAV[self.tab].1
         };
-        let installed: Vec<_> = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter_map(|(i, e)| e.installed.map(|_| i))
-            .collect();
         p::header(ui, title, |ui| {
-            if ui
-                .add_enabled(
-                    !installed.is_empty() && self.work.is_none(),
-                    Button::new("Check installed"),
-                )
-                .on_hover_text("Check GitHub for updates to every managed copy")
-                .clicked()
+            if self.portable.is_some() {
+                let installed: Vec<_> = self
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, e)| e.installed.map(|_| i))
+                    .collect();
+                if ui
+                    .add_enabled(
+                        !installed.is_empty() && self.work.is_none(),
+                        Button::new("Check installed"),
+                    )
+                    .on_hover_text("Check GitHub for updates to every managed copy")
+                    .clicked()
+                {
+                    self.check(&ctx, installed);
+                }
+            } else if ui.button("Store updates").clicked()
+                && let Err(e) = store::Page::Updates.open()
             {
-                self.check(&ctx, installed);
+                self.shell.notice(e.to_string());
             }
             if ui
                 .button("Rescan")
-                .on_hover_text("Refresh managed installations on this PC")
+                .on_hover_text("Refresh installed apps on this PC")
                 .clicked()
             {
-                for i in 0..APPS.len() {
-                    self.refresh(i);
-                }
+                self.rescan(&ctx);
             }
         });
         if self.tab == 2 {
             ui.label(p::small(
                 t,
-                "Available updates first. Select an app to review versions before installing.",
+                if self.portable.is_some() {
+                    "Available updates first. Select an app to review versions before installing."
+                } else {
+                    "These are installed versions. Choose Store updates to check for and install updates in Microsoft Store."
+                },
             ));
         }
         ui.horizontal(|ui| {
@@ -306,7 +351,12 @@ impl Hub {
         let ids = self.visible();
         if ids.is_empty() {
             let installed = self.entries.iter().any(|e| e.installed.is_some());
-            let (title, detail) = if !installed && self.tab != 0 {
+            let (title, detail) = if !installed && self.tab != 0 && self.portable.is_none() {
+                (
+                    "No Store apps found",
+                    "Browse Apps to find a listing in Microsoft Store. Choose Rescan after installation.",
+                )
+            } else if !installed && self.tab != 0 {
                 (
                     "No managed apps",
                     "Choose an app to install a GitHub release or import a trusted EXE.",
@@ -387,7 +437,11 @@ impl Hub {
                                         }
                                         ui.close();
                                     }
-                                    if ui
+                                    if self.portable.is_none() {
+                                        if self.store_button(ui, app) {
+                                            ui.close();
+                                        }
+                                    } else if ui
                                         .add_enabled(
                                             self.work.is_none(),
                                             Button::new("Check release"),
@@ -439,6 +493,27 @@ impl Hub {
                 }
             });
             ui.separator();
+            let Some(local) = self.portable.as_ref() else {
+                if let Some(e) = &self.entries[i].issue {
+                    ui.colored_label(t.warning, format!("Could not check installation: {e}"));
+                } else {
+                    p::property(
+                        ui,
+                        t,
+                        "Installed",
+                        &installed
+                            .map(|v| v.to_string())
+                            .unwrap_or("Not installed".into()),
+                    );
+                }
+                self.store_button(ui, app);
+                if app.store_id().is_none() {
+                    ui.label(p::small(t, "This app may not be available yet. Check the publisher is Own Apps before installing."));
+                }
+                ui.label(p::small(t, "Microsoft Store handles installation and updates. Choose Rescan after installing."));
+                return;
+            };
+            let target = packages::target(local, app);
             p::property(
                 ui,
                 t,
@@ -493,7 +568,7 @@ impl Hub {
                 if installed.is_some() {
                     ui.horizontal_wrapped(|ui| {
                         if ui.button("Show file").clicked()
-                            && let Err(e) = p::native::reveal(&packages::target(&self.local, app))
+                            && let Err(e) = p::native::reveal(&target)
                         {
                             self.shell.notice(e.to_string());
                         }
