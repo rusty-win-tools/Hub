@@ -16,13 +16,14 @@ pub struct Preferences {
 }
 
 pub fn supports_theme(p: Product) -> bool {
-    p.name != "Pulse"
+    !matches!(p.name, "Bar" | "Pulse")
 }
 
 pub fn appearance(local: &Path, product: Product, light: bool, compact: bool) -> Result<()> {
     ensure!(
         supports_theme(product),
-        "Pulse uses its own appearance settings"
+        "{} uses its own appearance settings",
+        product.title
     );
     let dir = local.join(product.settings_dir);
     fs::create_dir_all(&dir)?;
@@ -68,6 +69,25 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appearance_only_writes_preferences_for_shared_sidebars() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let product = |name| *APPS.iter().find(|app| app.name == name).unwrap();
+        for name in ["Bar", "Pulse"] {
+            assert!(appearance(dir.path(), product(name), true, true).is_err());
+        }
+        assert!(fs::read_dir(dir.path())?.next().is_none());
+        for (name, location) in [
+            ("Signal", r"Signal\appearance"),
+            ("Recipes", r"Rusty\Recipes\appearance"),
+        ] {
+            appearance(dir.path(), product(name), true, false)?;
+            assert_eq!(fs::read(dir.path().join(location))?, [1, 0]);
+        }
+        Ok(())
+    }
+
     #[test]
     fn conflicts_preserve_both_previous_bindings_after_restart() -> Result<()> {
         let dir = tempfile::tempdir()?;

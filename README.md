@@ -71,16 +71,36 @@ installs, replaces or removes other applications.
 
 ## Work across apps
 
-Drop files onto Hub or use **Handoff**. Open a batch in **Shelf** to collect
-more items, **Fit** to make upload-sized copies, or **Relay** to prepare a
-transfer. Choose the outputs you want to send in Relay. Opening the files
-does not send them. Clearing the handoff list never deletes originals.
+Drop files or folders onto Hub, or use **Handoff** to select up to 64 local
+items. Check the items to open and search the suggested apps. Hub checks
+the whole selection, including file types, folder support and batch limits.
+Installed, compatible apps appear first. Close a running copy before choosing
+**Open**. **Get**, **Update** or **Find** takes you to the app's details;
+return to Handoff after installing.
+
+For example, open a set of images in **Canvas** for product shots, a video
+and one caption file in **Cut**, or a folder of invoices in **Recipes**.
+The receiving app checks the contents. Opening files in **Relay** prepares
+a transfer without sending anything. Clearing the list never deletes originals.
+
+Send local folders to **Rewind** to review them before adding them, or one
+project folder or modern Office, HTML or Markdown document to **Preflight**.
+**Photos** and **Fonts** accept files and folders together; Photos includes
+subfolders at startup. **Scanner** accepts up to 48 page images from Hub.
+Choose one JPEG or PNG for a **Webcam** background, a Replay-recorded AVI for
+**Replay**, or one subtitle, project or media file for **Subtitle**.
+
+For reports, choose one XML or JSON file for **Battery**, **Boot** or **Sleep**,
+a **Drift** snapshot, or a **Migration** plan or WinGet export in JSON.
+Hub filters by extension. Search for terms such as `WinGet` or `startup events`
+to find the app that matches the report's contents.
+Opening a plan does not install apps or apply settings.
 
 Under **Settings**, assign Ctrl+Alt+Shift plus a letter or digit to an installed
 app. Shortcuts work while Hub is running and are unregistered on exit. If a
 shortcut is already in use, choose a different key. Ctrl+B collapses the
 sidebar. The standalone edition's appearance panel sets light/dark mode and rail width for the
-next launch of compatible managed apps; Pulse and Hub have separate controls.
+next launch of compatible managed apps. Bar, Pulse and Hub have separate controls.
 
 Hub stores pins and launch shortcuts in `%LOCALAPPDATA%\Hub\library.json`.
 File handoff paths and GitHub release details stay in memory.

@@ -85,7 +85,7 @@ impl Hub {
             if self.portable.is_some() {
                 p::panel(ui,t,|ui|{
                     ui.label(p::section("Appearance"));
-                    ui.label(p::small(t,"Apply to managed Rusty apps on their next launch. Pulse and Hub keep their own appearance."));
+                    ui.label(p::small(t,"Apply to managed Rusty apps on their next launch. Bar, Pulse and Hub keep their own appearance."));
                     ui.horizontal_wrapped(|ui|{
                         ui.selectable_value(&mut self.light,false,"Dark");
                         ui.selectable_value(&mut self.light,true,"Light");
@@ -220,11 +220,26 @@ impl Hub {
         }
     }
 
-    fn add_files(&mut self, paths: Vec<PathBuf>) {
+    pub(super) fn add_files(&mut self, paths: Vec<PathBuf>) {
+        let mut skipped = 0;
         for path in paths {
-            if path.is_file() && !self.files.contains(&path) {
-                self.files.push(path);
+            if let Ok(item) = handoff::Item::open(&path) {
+                if let Some(old) = self.files.iter_mut().find(|old| old.path == item.path) {
+                    *old = item;
+                    continue;
+                }
+                if self.files.len() < handoff::LIMIT {
+                    self.files.push(item);
+                    continue;
+                }
             }
+            skipped += 1;
+        }
+        if skipped > 0 {
+            self.shell.notice(format!(
+                "Skipped {skipped}. Choose up to {} accessible local files or folders.",
+                handoff::LIMIT
+            ));
         }
     }
 
@@ -236,74 +251,139 @@ impl Hub {
             {
                 self.add_files(paths);
             }
+            if ui.button("Add folder").clicked()
+                && let Some(path) = rfd::FileDialog::new().pick_folder()
+            {
+                self.add_files(vec![path]);
+            }
             if ui.button("Clear list").clicked() {
                 self.files.clear();
+                self.destination.clear();
             }
-        });
-        p::panel(ui, t, |ui| {
-            ui.label(p::section("Collect, compress or send"));
-            ui.label(p::small(t,"Drop files here. Each app opens the selected files for review. Only Relay can send them, after your confirmation."));
-            ui.horizontal_wrapped(|ui| {
-                for (i, app) in APPS
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, a)| matches!(a.name, "Shelf" | "Fit" | "Relay"))
-                {
-                    if self.entries[i].installed.is_some() {
-                        if ui
-                            .add_enabled(
-                                !self.files.is_empty(),
-                                Button::new(format!("Open in {}", app.name)),
-                            )
-                            .clicked()
-                        {
-                            self.launch(i, true);
-                        }
-                    } else if ui
-                        .button(format!(
-                            "{} {}",
-                            if self.portable.is_some() {
-                                "Get"
-                            } else {
-                                "Find"
-                            },
-                            app.name
-                        ))
-                        .clicked()
-                    {
-                        self.selected = i;
-                        self.group = 0;
-                        self.pinned_only = false;
-                        self.query.clear();
-                        self.tab = 0;
-                    }
-                }
-            });
         });
         if self.files.is_empty() {
             p::empty(
                 ui,
                 t,
                 "\u{e8e5}",
-                "Drop files from Explorer",
-                "The list stays in memory. Removing an item here never deletes the original.",
+                "Drop files or folders from Explorer",
+                "Select up to 64 local items. Hub will suggest apps for that selection. Removing an item here never deletes the original.",
             );
+            return;
         }
-        let mut remove = None;
-        ScrollArea::vertical().show(ui, |ui| {
-            for (i, path) in self.files.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    if p::glyph_button(ui, "\u{e711}", "Remove from list").clicked() {
-                        remove = Some(i);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(p::section(match self.files.len() {
+                1 => "1 item".to_string(),
+                count => format!("{count} items"),
+            }));
+            for (label, value) in [("Select all", true), ("None", false)] {
+                if ui.small_button(label).clicked() {
+                    for item in &mut self.files {
+                        item.selected = value;
                     }
-                    let title = path.display().to_string();
-                    ui.add(Label::new(&title).truncate()).on_hover_text(title);
-                });
+                }
             }
+            ui.label(p::small(t, "Only checked items are passed to the app."));
         });
+        let mut remove = None;
+        ScrollArea::vertical()
+            .id_salt("selection")
+            .max_height((ui.available_height() * 0.33).clamp(84., 210.))
+            .show(ui, |ui| {
+                for (i, item) in self.files.iter_mut().enumerate() {
+                    ui.push_id(i, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut item.selected, "");
+                            if p::glyph_button(ui, "\u{e711}", "Remove from list").clicked() {
+                                remove = Some(i);
+                            }
+                            let title = item.path.display().to_string();
+                            ui.add(Label::new(&title).truncate()).on_hover_text(title);
+                        })
+                    });
+                }
+            });
         if let Some(i) = remove {
             self.files.remove(i);
         }
+        let selected: Vec<_> = self.files.iter().filter(|item| item.selected).collect();
+        if selected.is_empty() {
+            ui.label("Check at least one item to find apps.");
+            return;
+        }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(p::section(format!("Open {} selected in", selected.len())));
+            p::search(ui, &mut self.destination, "Find a destination", 240.);
+        });
+        ui.label(p::small(t,"Suggestions use names and file types. Close an already-running app first. The app checks contents and may import local copies."));
+        let mut options = APPS
+            .iter()
+            .enumerate()
+            .filter_map(|(i, app)| {
+                if !app.handoff_matches(&self.destination) {
+                    return None;
+                }
+                let route = handoff::route(app.name, &selected)?;
+                let ready = self.entries[i].installed.is_some_and(|v| route.ready(v));
+                Some((i, ready))
+            })
+            .collect::<Vec<_>>();
+        options.sort_by_key(|&(i, ready)| {
+            (
+                !ready,
+                !self.prefs.pinned.contains(APPS[i].name),
+                APPS[i].title,
+            )
+        });
+        if options.is_empty() {
+            ui.label("No matching destination. Try a single item or a different search.");
+        }
+        ScrollArea::vertical()
+            .id_salt("destinations")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (i, ready) in options {
+                    let app = APPS[i];
+                    ui.push_id(app.name, |ui| {
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = &self.entries[i].icon {
+                                ui.image((icon.id(), vec2(30., 30.)));
+                            }
+                            let button = if ready {
+                                "Open"
+                            } else if self.portable.is_none() {
+                                "Find"
+                            } else if self.entries[i].installed.is_some() {
+                                "Update"
+                            } else {
+                                "Get"
+                            };
+                            if ui
+                                .add_sized([80., p::CONTROL], Button::new(button))
+                                .on_hover_text(format!("{button} {}", app.title))
+                                .clicked()
+                            {
+                                if ready {
+                                    self.launch(i, true);
+                                } else {
+                                    self.selected = i;
+                                    self.group = 0;
+                                    self.pinned_only = false;
+                                    self.query.clear();
+                                    self.tab = 0;
+                                }
+                            }
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(app.title).font(p::bold(p::BODY)));
+                                let detail = app.handoff_detail();
+                                ui.add(Label::new(p::small(t, detail)).truncate())
+                                    .on_hover_text(detail);
+                            });
+                        });
+                    });
+                }
+            });
     }
 
     fn visible(&self) -> Vec<usize> {
