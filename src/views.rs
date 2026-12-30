@@ -352,7 +352,15 @@ impl Hub {
                                     ""
                                 };
                                 let label = format!("{}    {pin}{state}", app.name);
-                                let row = p::item(ui, t, &label, app.detail, self.selected == i);
+                                let row = p::item(
+                                    ui,
+                                    t,
+                                    e.icon.as_ref().map(TextureHandle::id),
+                                    &label,
+                                    app.detail,
+                                    self.selected == i,
+                                )
+                                .on_hover_text(app.detail);
                                 if row.clicked() || row.secondary_clicked() {
                                     self.selected = i;
                                 }
@@ -411,7 +419,9 @@ impl Hub {
         let ctx = ui.ctx().clone();
         p::panel(ui, t, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(app.icon).font(p::symbol(29.)).color(t.accent));
+                if let Some(icon) = &self.entries[i].icon {
+                    ui.image((icon.id(), vec2(44., 44.)));
+                }
                 ui.heading(app.name);
             });
             ui.label(app.detail);

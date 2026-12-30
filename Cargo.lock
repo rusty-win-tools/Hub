@@ -1284,6 +1284,7 @@ name = "hub"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "image",
  "pulse_ui",
  "rfd",
  "serde",

@@ -26,6 +26,7 @@ const NAV: [(&str, &str); 5] = [
 
 #[derive(Default)]
 struct Entry {
+    icon: Option<egui::TextureHandle>,
     installed: Option<Version>,
     latest: Option<Package>,
     issue: Option<String>,
@@ -34,8 +35,39 @@ struct Entry {
 }
 
 impl Entry {
+    fn new(ctx: &egui::Context, app: Product) -> Self {
+        let icon = image::load_from_memory_with_format(app.icon, image::ImageFormat::Png)
+            .ok()
+            .map(|image| {
+                let size = [image.width() as usize, image.height() as usize];
+                let rgba = image.into_rgba8();
+                ctx.load_texture(
+                    app.name,
+                    egui::ColorImage::from_rgba_unmultiplied(size, &rgba),
+                    egui::TextureOptions::LINEAR,
+                )
+            });
+        Self {
+            icon,
+            ..Self::default()
+        }
+    }
+
     fn update(&self) -> bool {
         matches!((&self.latest,self.installed),(Some(pkg),Some(v)) if pkg.version>v)
+    }
+}
+
+#[test]
+fn every_catalog_entry_loads_an_offline_icon() {
+    let ctx = egui::Context::default();
+    for &app in APPS {
+        let entry = Entry::new(&ctx, app);
+        assert!(
+            entry.icon.is_some(),
+            "Could not decode the {} icon",
+            app.name
+        );
     }
 }
 
@@ -93,7 +125,10 @@ impl Hub {
             pinned_only: false,
             prefs,
             prefs_issue,
-            entries: APPS.iter().map(|_| Entry::default()).collect(),
+            entries: APPS
+                .iter()
+                .map(|&app| Entry::new(&cc.egui_ctx, app))
+                .collect(),
             pending: None,
             work: None,
             status: "Ready".into(),

@@ -322,6 +322,29 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    #[ignore = "set RUSTY_HUB_TEST_APPS to a path list of local release executables"]
+    fn import_named_builds_offline() -> Result<()> {
+        let list = std::env::var_os("RUSTY_HUB_TEST_APPS").context("No test builds supplied")?;
+        let root = tempfile::tempdir()?;
+        for file in std::env::split_paths(&list) {
+            let name = file
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .context("Missing product name")?;
+            let app = *APPS
+                .iter()
+                .find(|app| app.name == name)
+                .with_context(|| format!("{name} not in Hub"))?;
+            let installed =
+                install(root.path(), app, Source::Local(file.clone())).context(app.name)?;
+            assert_eq!(inspect(&target(root.path(), app), app)?, installed);
+            remove(root.path(), app)?;
+            assert!(file.is_file() && !target(root.path(), app).exists());
+        }
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "requires GitHub CLI access to the private Relay release"]
     fn install_import_and_remove_in_isolation() -> Result<()> {
         let root = tempfile::tempdir()?;

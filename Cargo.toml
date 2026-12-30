@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 pulse_ui = { path = "ui" }
 anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

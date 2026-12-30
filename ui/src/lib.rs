@@ -524,7 +524,14 @@ pub fn text(ui: &Ui, rect: Rect, value: &str, font: FontId, color: Color32, alig
     ui.painter().with_clip_rect(rect).galley(at, galley, color);
 }
 
-pub fn item(ui: &mut Ui, t: Palette, title: &str, detail: &str, selected: bool) -> Response {
+pub fn item(
+    ui: &mut Ui,
+    t: Palette,
+    icon: Option<TextureId>,
+    title: &str,
+    detail: &str,
+    selected: bool,
+) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 62.), Sense::click());
     r.widget_info(|| {
         WidgetInfo::selected(
@@ -552,10 +559,21 @@ pub fn item(ui: &mut Ui, t: Palette, title: &str, detail: &str, selected: bool) 
             t.accent,
         );
     }
+    let left = if let Some(icon) = icon {
+        ui.painter().image(
+            icon,
+            Rect::from_min_size(rect.min + vec2(12., 12.), vec2(38., 38.)),
+            Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+            Color32::WHITE,
+        );
+        60.
+    } else {
+        12.
+    };
     let line = |y| {
         Rect::from_min_size(
-            rect.min + vec2(12., y),
-            vec2((rect.width() - 24.).max(1.), 22.),
+            rect.min + vec2(left, y),
+            vec2((rect.width() - left - 12.).max(1.), 22.),
         )
     };
     text(

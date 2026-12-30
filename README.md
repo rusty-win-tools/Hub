@@ -17,6 +17,12 @@ signing in to GitHub with permission to read that repository.
 
 1. Search **Apps** with Ctrl+F. Select a name for details, or right-click it
    to pin it to the top.
+   Use the category filter to narrow the library. For example, **Developer**
+   includes Release, Forge, Crew, Query and Bench. **Finance** includes Tally,
+   Hours, Receipts and Ledger. **System** includes Privacy and Network;
+   **Workspace** includes Bar. A catalog entry does not mean the application
+   is installed or has a published release. Names, categories and icons are
+   bundled with Hub; browsing never needs a GitHub connection.
 2. Choose **Check GitHub**. Hub uses the signed-in [GitHub CLI](https://cli.github.com/)
    to read the latest stable release from `rusty-win-tools`. Choose **Install**
    and confirm the version. Hub downloads only the EXE for this PC, checks
@@ -63,6 +69,8 @@ The `ui` crate ships in this repository. No adjacent checkout is required.
 `cargo test --locked install_import_and_remove_in_isolation -- --ignored`
 also checks real release download and local import in temporary directories,
 without executing the downloaded file.
+To check local app builds instead, set `RUSTY_HUB_TEST_APPS` to a semicolon-separated
+list of paths to named EXEs, then run `cargo test --locked import_named_builds_offline -- --ignored`.
 
 CI runs on x64 and ARM64. Passing `main` builds publish a GitHub release.
 [Microsoft Store packaging](store/README.md) is separate.
