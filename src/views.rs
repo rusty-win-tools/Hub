@@ -1,12 +1,12 @@
 use super::*;
-use crate::{catalog::GROUPS, packages::native_arch};
+use crate::catalog::GROUPS;
 use egui::*;
 
 impl eframe::App for Hub {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll();
         let dropped = p::dropped(ctx);
-        if !dropped.is_empty() {
+        if !dropped.is_empty() && self.pending.is_none() {
             self.add_files(dropped);
             self.tab = 3;
         }
@@ -31,10 +31,10 @@ impl eframe::App for Hub {
                         .filter(|s| s.installed.is_some())
                         .count();
                     let source = if self.portable.is_some() {
-                        format!(
-                            "{} updates",
-                            self.entries.iter().filter(|s| s.update()).count()
-                        )
+                        match self.entries.iter().filter(|s| s.update()).count() {
+                            1 => "1 update".into(),
+                            n => format!("{n} updates"),
+                        }
                     } else {
                         "Microsoft Store".into()
                     };
@@ -101,13 +101,13 @@ impl Hub {
                 ui.label(p::section("Launch shortcuts"));
                 ui.label(p::small(t,"While Hub is open, press Ctrl+Alt+Shift and the key you assign. App-specific shortcuts do not change."));
                 if !self.entries.iter().any(|e|e.installed.is_some()){
-                    ui.label("Install an app, then choose Rescan in Apps to assign a shortcut.");
+                    ui.label("Install an app, then return to Apps and refresh the list to assign a shortcut.");
                 }
                 for (i,app) in APPS.iter().enumerate(){
                     if self.entries[i].installed.is_none(){continue;}
                     ui.push_id(app.name,|ui|{
                         ui.horizontal_wrapped(|ui|{
-                            ui.add_sized([136.,p::CONTROL],Label::new(app.name).halign(Align::Min));
+                            ui.add_sized([174.,p::CONTROL],Label::new(app.title).halign(Align::Min).truncate()).on_hover_text(app.title);
                             ui.label(p::small(t,"Ctrl+Alt+Shift +"));
                             let key=self.prefs.shortcuts.get(app.name).copied();
                             let mut chosen=key;
@@ -140,29 +140,78 @@ impl Hub {
         let Some(action) = self.pending.as_ref() else {
             return;
         };
-        let (title,message,button)=match action{
-            Change::Install(i,Source::Github(pkg))=>(
-                format!("Install {} {}?",APPS[*i].name,pkg.version),
-                format!("Download the Windows {} EXE ({}) from rusty-win-tools/{} and verify its GitHub SHA-256 digest. Only the managed copy will be replaced.",native_arch(),p::bytes(pkg.size),APPS[*i].name),"Install"),
-            Change::Install(i,Source::Local(path))=>(
-                format!("Import {}?",APPS[*i].name),
-                format!("{}\n\nOnly import files you trust. Hub checks product metadata and architecture, not the publisher of a local file. This replaces the managed copy.",path.display()),"Import"),
-            Change::Remove(i)=>(
-                format!("Remove {}?",APPS[*i].name),
-                "Only the executable installed by Hub and its launch shortcut will be removed. Your files and app preferences stay on this PC.".into(),"Remove"),
-            Change::Appearance=>("Apply appearance?".into(),"Replace the theme and sidebar settings of all compatible managed apps on this PC.".into(),"Apply"),
-        };
         let t = self.shell.t;
         let mut accepted = false;
-        let close = p::dialog(ctx, t, &title, |ui| {
-            ui.add(Label::new(message).wrap());
-            ui.horizontal(|ui| {
-                accepted = p::primary(ui, t, button).clicked();
-                ui.button("Cancel").clicked() || accepted
-            })
-            .inner
-        });
-        if close
+        let modal=Modal::new("review".into())
+            .frame(p::card(t).inner_margin(22).shadow(ctx.style().visuals.popup_shadow))
+            .show(ctx,|ui| {
+                ui.set_width(408.);
+                let (index,button)=match action {
+                    Change::Install(i,Source::Github(_)) => (Some(*i),if self.entries[*i].installed.is_some() {"Update"} else {"Install"}),
+                    Change::Install(i,Source::Local(_)) => (Some(*i),"Import"),
+                    Change::Remove(i) => (Some(*i),"Remove"),
+                    Change::Appearance => (None,"Apply"),
+                };
+                if let Some(i)=index {
+                    ui.horizontal(|ui| {
+                        if let Some(icon)=&self.entries[i].icon {
+                            ui.image((icon.id(),vec2(48.,48.)));
+                            ui.add_space(4.);
+                        }
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y=3.;
+                            ui.label(RichText::new(format!("{button} {}?",APPS[i].title)).font(p::bold(21.)));
+                            ui.label(p::small(t,APPS[i].detail));
+                        });
+                    });
+                } else {
+                    ui.label(p::section("Apply appearance?"));
+                }
+                ui.add_space(4.);
+                match action {
+                    Change::Install(i,Source::Github(pkg)) => {
+                        let current=self.entries[*i].installed;
+                        Frame::NONE.fill(t.base).inner_margin(14).corner_radius(10).show(ui,|ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y=5.;
+                            let version=match current {
+                                Some(old)=>format!("{old}  \u{2192}  {}", pkg.version),
+                                None=>pkg.version.to_string(),
+                            };
+                            p::property(ui,t,"Version",&version);
+                            let arch=if native_arch()=="arm64" {"ARM64"}else{"x64"};
+                            p::property(ui,t,"Download",&format!("{}  \u{00b7}  Windows {arch}",p::bytes(pkg.size)));
+                            p::property(ui,t,"GitHub",&format!("rusty-win-tools/{}",APPS[*i].name));
+                        });
+                        ui.horizontal_top(|ui| {
+                            ui.label(RichText::new("\u{e83d}").font(p::symbol(16.)).color(t.series[0]));
+                            ui.add(Label::new(p::small(t,"Hub verifies the SHA-256 checksum, app name, version and architecture before installing.")).wrap());
+                        });
+                        if current.is_some() {
+                            ui.label(p::small(t,"Close the app first. Only the copy in Hub will be replaced. Your files and settings stay on this PC."));
+                        }
+                    }
+                    Change::Install(_,Source::Local(path)) => {
+                        let path=path.display().to_string();
+                        ui.add(Label::new(&path).truncate()).on_hover_text(&path);
+                        ui.label("Only import files you trust. Hub checks the app and architecture, not the publisher. This replaces any copy in Hub.");
+                    }
+                    Change::Remove(_) => {
+                        ui.label("Only the app installed by Hub and its launch shortcut will be removed. Your files and preferences stay on this PC.");
+                    }
+                    Change::Appearance => {
+                        ui.label("Replace the theme and sidebar settings of all compatible managed apps on this PC.");
+                    }
+                }
+                ui.separator();
+                ui.with_layout(Layout::right_to_left(Align::Center),|ui| {
+                    let primary = Button::new(RichText::new(button).font(p::bold(p::BODY)).color(t.contrast))
+                        .fill(if matches!(action,Change::Remove(_)){t.danger}else{t.accent}).stroke(Stroke::NONE);
+                    accepted=ui.add_sized([104.,38.],primary).clicked();
+                    ui.add_sized([90.,38.],Button::new("Cancel")).clicked()
+                }).inner
+            });
+        if (accepted || modal.inner || modal.should_close())
             && let Some(change) = self.pending.take()
             && accepted
             && let Err(e) = self.execute(ctx, change)
@@ -267,9 +316,7 @@ impl Hub {
                 (self.tab == 0 || e.installed.is_some())
                     && (!self.pinned_only || self.prefs.pinned.contains(p.name))
                     && (self.group == 0 || p.group == GROUPS[self.group])
-                    && (query.is_empty()
-                        || p.name.to_ascii_lowercase().contains(&query)
-                        || p.detail.to_ascii_lowercase().contains(&query))
+                    && p.matches(&query)
             })
             .map(|(i, _)| i)
             .collect();
@@ -290,35 +337,57 @@ impl Hub {
         } else {
             NAV[self.tab].1
         };
+        let portable = self.portable.is_some();
+        let busy = self.work.is_some() || self.pending.is_some();
+        let scanning = self
+            .entries
+            .iter()
+            .any(|e| matches!(e.release, Release::Checking));
+        let f5 = !busy && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F5));
         p::header(ui, title, |ui| {
-            if self.portable.is_some() {
-                let installed: Vec<_> = self
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, e)| e.installed.map(|_| i))
-                    .collect();
-                if ui
-                    .add_enabled(
-                        !installed.is_empty() && self.work.is_none(),
-                        Button::new("Check installed"),
-                    )
-                    .on_hover_text("Check GitHub for updates to every managed copy")
-                    .clicked()
-                {
-                    self.check(&ctx, installed);
-                }
-            } else if ui.button("Store updates").clicked()
+            let (label, tip) = if portable {
+                (
+                    "Rescan all",
+                    "Refresh local copies and check GitHub for every app, including apps not installed yet (F5)",
+                )
+            } else {
+                ("Rescan", "Refresh installed Microsoft Store apps (F5)")
+            };
+            let rescan = ui
+                .add_enabled_ui(!busy, |ui| {
+                    p::primary(ui, t, if scanning { "Checking..." } else { label })
+                })
+                .inner;
+            if rescan.on_hover_text(tip).clicked() || f5 {
+                self.rescan(&ctx);
+            }
+            if !portable
+                && ui.button("Store updates").clicked()
                 && let Err(e) = store::Page::Updates.open()
             {
                 self.shell.notice(e.to_string());
             }
-            if ui
-                .button("Rescan")
-                .on_hover_text("Refresh installed apps on this PC")
-                .clicked()
-            {
-                self.rescan(&ctx);
+            if portable {
+                let count = self
+                    .entries
+                    .iter()
+                    .filter(|e| matches!(e.release, Release::Available(_)))
+                    .count();
+                let note = if scanning {
+                    "Looking up releases on GitHub".to_string()
+                } else if self
+                    .entries
+                    .iter()
+                    .all(|e| matches!(e.release, Release::Unchecked))
+                {
+                    format!("Find versions for all {} apps on GitHub", APPS.len())
+                } else {
+                    match count {
+                        1 => "1 GitHub release found".to_string(),
+                        _ => format!("{count} GitHub releases found"),
+                    }
+                };
+                ui.add(Label::new(p::small(t, note)).truncate());
             }
         });
         if self.tab == 2 {
@@ -359,7 +428,7 @@ impl Hub {
             } else if !installed && self.tab != 0 {
                 (
                     "No managed apps",
-                    "Choose an app to install a GitHub release or import a trusted EXE.",
+                    "Use Rescan all to find releases, or choose an app to install or import.",
                 )
             } else {
                 ("No matches", "Try a different category or search term.")
@@ -376,7 +445,8 @@ impl Hub {
         if !ids.contains(&self.selected) {
             self.selected = ids[0];
         }
-        let width = (ui.available_width() * 0.53).clamp(320., 650.);
+        let width = (ui.available_width() * 0.55).clamp(320., 680.);
+        let height = p::item_height(width);
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(
                 vec2(width, ui.available_height()),
@@ -385,32 +455,57 @@ impl Hub {
                     ScrollArea::vertical()
                         .id_salt("apps")
                         .auto_shrink([false, false])
-                        .show_rows(ui, 62., ids.len(), |ui, range| {
+                        .show_rows(ui, height, ids.len(), |ui, range| {
                             for &i in &ids[range] {
                                 let app = APPS[i];
                                 let e = &self.entries[i];
-                                let state = if e.update() {
-                                    "Update"
+                                let pinned = self.prefs.pinned.contains(app.name);
+                                let mut chips = vec![(app.group, t.sub)];
+                                if pinned {
+                                    chips.push(("Pinned", t.accent));
+                                }
+                                if e.update() {
+                                    chips.push(("Update available", t.warning));
                                 } else if e.installed.is_some() {
-                                    "Installed"
-                                } else {
-                                    app.group
-                                };
-                                let pin = if self.prefs.pinned.contains(app.name) {
-                                    "Pinned  /  "
-                                } else {
-                                    ""
-                                };
-                                let label = format!("{}    {pin}{state}", app.name);
-                                let row = p::item(
+                                    chips.push(("Installed", t.series[0]));
+                                } else if matches!(e.release, Release::Unavailable(_)) {
+                                    chips.push(("Unavailable", t.warning));
+                                }
+                                let action = e.offer().map(|_| {
+                                    if e.installed.is_some() {
+                                        "Update"
+                                    } else {
+                                        "Install"
+                                    }
+                                });
+                                let (row, quick) = p::item(
                                     ui,
                                     t,
-                                    e.icon.as_ref().map(TextureHandle::id),
-                                    &label,
-                                    app.detail,
-                                    self.selected == i,
-                                )
-                                .on_hover_text(app.detail);
+                                    p::Item {
+                                        height,
+                                        icon: e.icon.as_ref().map(TextureHandle::id),
+                                        title: app.title,
+                                        detail: app.detail,
+                                        chips: &chips,
+                                        selected: self.selected == i,
+                                        action,
+                                        enabled: !busy,
+                                    },
+                                );
+                                if let (Some(button), Some(package)) = (quick, e.offer())
+                                    && button
+                                        .on_hover_text(format!(
+                                            "Review {} {} ({})",
+                                            app.title,
+                                            package.version,
+                                            p::bytes(package.size)
+                                        ))
+                                        .clicked()
+                                {
+                                    self.selected = i;
+                                    self.review_install(&ctx, i);
+                                }
+                                let row = row.on_hover_text(app.detail);
                                 if row.clicked() || row.secondary_clicked() {
                                     self.selected = i;
                                 }
@@ -425,11 +520,7 @@ impl Hub {
                                         ui.close();
                                     }
                                     if ui
-                                        .button(if pin.is_empty() {
-                                            "Pin to top"
-                                        } else {
-                                            "Unpin"
-                                        })
+                                        .button(if !pinned { "Pin to top" } else { "Unpin" })
                                         .clicked()
                                     {
                                         if let Err(e) = self.toggle_pin(app) {
@@ -448,7 +539,7 @@ impl Hub {
                                         )
                                         .clicked()
                                     {
-                                        self.check(&ctx, vec![i]);
+                                        self.check(&ctx, i, false);
                                         ui.close();
                                     }
                                 });
@@ -458,9 +549,11 @@ impl Hub {
             );
             ui.add_space(8.);
             ui.vertical(|ui| {
-                ScrollArea::vertical().id_salt("detail").show(ui, |ui| {
-                    self.details(ui, self.selected);
-                });
+                ScrollArea::vertical()
+                    .id_salt(("detail", self.selected))
+                    .show(ui, |ui| {
+                        self.details(ui, self.selected);
+                    });
             });
         });
     }
@@ -469,20 +562,49 @@ impl Hub {
         let t = self.shell.t;
         let app = APPS[i];
         let installed = self.entries[i].installed;
-        let latest = self.entries[i].latest.clone();
         let ctx = ui.ctx().clone();
         p::panel(ui, t, |ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
                 if let Some(icon) = &self.entries[i].icon {
-                    ui.image((icon.id(), vec2(44., 44.)));
+                    ui.image((icon.id(), vec2(48., 48.)));
                 }
-                ui.heading(app.name);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 3.;
+                    ui.label(RichText::new(app.title).font(p::bold(21.)));
+                    ui.label(p::small(t, app.group));
+                });
             });
             ui.label(app.detail);
             let pinned = self.prefs.pinned.contains(app.name);
             ui.horizontal_wrapped(|ui| {
-                if installed.is_some() && p::primary(ui, t, "Open").clicked() {
-                    self.launch(i, false);
+                let offer = self.entries[i].offer().is_some();
+                if self.portable.is_some() && (installed.is_none() || offer) {
+                    let label = if installed.is_some() {
+                        "Update"
+                    } else if matches!(self.entries[i].release, Release::Unavailable(_)) {
+                        "Retry"
+                    } else {
+                        "Install"
+                    };
+                    let btn = ui
+                        .add_enabled_ui(self.work.is_none(), |ui| p::primary(ui, t, label))
+                        .inner;
+                    if btn
+                        .on_hover_text("Review the latest GitHub release before downloading")
+                        .clicked()
+                    {
+                        self.review_install(&ctx, i);
+                    }
+                }
+                if installed.is_some() {
+                    let open = if offer {
+                        ui.button("Open")
+                    } else {
+                        p::primary(ui, t, "Open")
+                    };
+                    if open.clicked() {
+                        self.launch(i, false);
+                    }
                 }
                 if ui
                     .button(if pinned { "Unpin" } else { "Pin to top" })
@@ -514,48 +636,64 @@ impl Hub {
                 return;
             };
             let target = packages::target(local, app);
-            p::property(
-                ui,
-                t,
-                "Installed",
-                &installed
-                    .map(|v| v.to_string())
-                    .unwrap_or("Not managed".into()),
-            );
-            p::property(
-                ui,
-                t,
-                "Latest",
-                &latest
-                    .as_ref()
-                    .map(|pkg| pkg.version.to_string())
-                    .unwrap_or("Not checked".into()),
-            );
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.;
+                p::property(
+                    ui,
+                    t,
+                    "In Hub",
+                    &installed
+                        .map(|v| v.to_string())
+                        .unwrap_or("Not installed".into()),
+                );
+                let latest = match &self.entries[i].release {
+                    Release::Available(pkg) => pkg.version.to_string(),
+                    Release::Unchecked => "Not checked".into(),
+                    Release::Checking => "Checking...".into(),
+                    Release::Unavailable(_) => "Unavailable".into(),
+                };
+                p::property(ui, t, "GitHub", &latest);
+                if let Some(pkg) = self.entries[i].offer() {
+                    p::property(
+                        ui,
+                        t,
+                        "Download",
+                        &format!(
+                            "{}  \u{00b7}  Windows {}",
+                            p::bytes(pkg.size),
+                            native_arch()
+                        ),
+                    );
+                }
+            });
+            match &self.entries[i].release {
+                Release::Unavailable(message) => {
+                    ui.colored_label(t.warning, message);
+                }
+                Release::Available(pkg) if installed.is_some_and(|v| v >= pkg.version) => {
+                    ui.label(p::small(t, "No newer stable version."));
+                }
+                Release::Unchecked => {
+                    let hint = if installed.is_some() {
+                        "Choose Check release for this app, or Rescan all to check the entire library."
+                    } else {
+                        "Install checks just this app and asks before downloading. Rescan all checks every app on GitHub."
+                    };
+                    ui.label(p::small(t, hint));
+                }
+                _ => {}
+            }
             if let Some(e) = &self.entries[i].issue {
                 ui.colored_label(t.warning, e);
             }
             ui.add_enabled_ui(self.work.is_none(), |ui| {
-                if let Some(pkg) = latest {
-                    if installed.is_none_or(|v| pkg.version > v) {
-                        let label = if installed.is_some() {
-                            "Update"
-                        } else {
-                            "Install"
-                        };
-                        if p::primary(ui, t, &format!("{label} {}", pkg.version)).clicked() {
-                            self.pending = Some(Change::Install(i, Source::Github(pkg)));
-                        }
-                    } else {
-                        ui.label(p::small(t, "No newer stable version."));
-                    }
-                }
                 ui.horizontal_wrapped(|ui| {
                     if ui
-                        .button("Check GitHub")
-                        .on_hover_text("Use the signed-in GitHub CLI")
+                        .button("Check release")
+                        .on_hover_text("Refresh just this app using GitHub CLI")
                         .clicked()
                     {
-                        self.check(&ctx, vec![i]);
+                        self.check(&ctx, i, false);
                     }
                     if ui.button("Import EXE").clicked()
                         && let Some(file) = rfd::FileDialog::new()

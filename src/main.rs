@@ -8,7 +8,7 @@ mod views;
 
 use anyhow::{Context as _, Result, ensure};
 use catalog::{APPS, Product};
-use packages::{Package, Portable, Source, Version};
+use packages::{Package, Portable, Releases, Source, Version, native_arch};
 use preferences::Preferences;
 use pulse_ui::{self as p, eframe, egui, native::Hotkey};
 use std::{
@@ -26,10 +26,19 @@ const NAV: [(&str, &str); 5] = [
 ];
 
 #[derive(Default)]
+enum Release {
+    #[default]
+    Unchecked,
+    Checking,
+    Available(Package),
+    Unavailable(String),
+}
+
+#[derive(Default)]
 struct Entry {
     icon: Option<egui::TextureHandle>,
     installed: Option<Version>,
-    latest: Option<Package>,
+    release: Release,
     issue: Option<String>,
     shortcut: Option<Hotkey>,
     key_issue: Option<String>,
@@ -54,8 +63,22 @@ impl Entry {
         }
     }
 
+    fn checked(&mut self, result: Result<Package>) {
+        self.release = match result {
+            Ok(package) => Release::Available(package),
+            Err(e) => Release::Unavailable(format!("{e:#}")),
+        };
+    }
+
+    fn offer(&self) -> Option<&Package> {
+        match &self.release {
+            Release::Available(pkg) if self.installed.is_none_or(|v| pkg.version > v) => Some(pkg),
+            _ => None,
+        }
+    }
+
     fn update(&self) -> bool {
-        matches!((&self.latest,self.installed),(Some(pkg),Some(v)) if pkg.version>v)
+        self.installed.is_some() && self.offer().is_some()
     }
 }
 
@@ -78,9 +101,13 @@ enum Change {
     Appearance,
 }
 enum Event {
-    Checked(usize, Result<Package>),
+    Scanned(Result<Releases>),
+    Checked {
+        index: usize,
+        review: bool,
+        result: Result<Package>,
+    },
     Installed(usize, Result<Version>),
-    Finished,
 }
 
 struct Hub {
@@ -144,11 +171,11 @@ impl Hub {
         if !hub.files.is_empty() {
             hub.tab = 3;
         }
-        hub.rescan(&cc.egui_ctx);
+        hub.scan_local(&cc.egui_ctx);
         hub
     }
 
-    fn rescan(&mut self, ctx: &egui::Context) {
+    fn scan_local(&mut self, ctx: &egui::Context) {
         for (i, p) in APPS.iter().enumerate() {
             self.refresh(i);
             if let Some(&key) = self.prefs.shortcuts.get(p.name)
@@ -233,7 +260,7 @@ impl Hub {
         if let Err(e) = result {
             self.refresh(i);
             self.shell
-                .notice(format!("Could not launch {}: {e:#}", APPS[i].name));
+                .notice(format!("Could not launch {}: {e:#}", APPS[i].title));
         } else if handoff {
             self.shell.notice(format!(
                 "Opened {} with {} files",
@@ -243,31 +270,58 @@ impl Hub {
         }
     }
 
-    fn check(&mut self, ctx: &egui::Context, ids: Vec<usize>) {
-        let Some(local) = self.portable.clone() else {
-            return;
-        };
-        if self.work.is_some() || ids.is_empty() {
-            return;
-        }
-        self.status = format!("Checking {} releases...", ids.len());
-        for &i in &ids {
-            self.entries[i].latest = None;
-            self.entries[i].issue = None;
-        }
+    fn run_job(&mut self, ctx: &egui::Context, job: impl FnOnce() -> Event + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         self.work = Some(rx);
         let ctx = ctx.clone();
         thread::spawn(move || {
-            for i in ids {
-                if tx.send(Event::Checked(i, local.latest(APPS[i]))).is_err() {
-                    return;
-                }
-                ctx.request_repaint();
-            }
-            let _ = tx.send(Event::Finished);
+            let _ = tx.send(job());
             ctx.request_repaint();
         });
+    }
+
+    fn rescan(&mut self, ctx: &egui::Context) {
+        if self.work.is_some() || self.pending.is_some() {
+            return;
+        }
+        self.scan_local(ctx);
+        let Some(local) = self.portable.clone() else {
+            self.status = "Store apps refreshed".into();
+            return;
+        };
+        self.status = format!("Checking GitHub for all {} apps...", APPS.len());
+        for entry in &mut self.entries {
+            entry.release = Release::Checking;
+        }
+        self.run_job(ctx, move || Event::Scanned(local.catalog()));
+    }
+
+    fn check(&mut self, ctx: &egui::Context, index: usize, review: bool) {
+        let Some(local) = self.portable.clone() else {
+            return;
+        };
+        if self.work.is_some() || self.pending.is_some() {
+            return;
+        }
+        self.refresh(index);
+        self.status = format!("Checking {} on GitHub...", APPS[index].title);
+        self.entries[index].release = Release::Checking;
+        self.run_job(ctx, move || Event::Checked {
+            index,
+            review,
+            result: local.latest(APPS[index]),
+        });
+    }
+
+    fn review_install(&mut self, ctx: &egui::Context, i: usize) {
+        if self.portable.is_none() || self.work.is_some() || self.pending.is_some() {
+            return;
+        }
+        if let Some(pkg) = self.entries[i].offer() {
+            self.pending = Some(Change::Install(i, Source::Github(pkg.clone())));
+        } else if !matches!(self.entries[i].release, Release::Available(_)) {
+            self.check(ctx, i, true);
+        }
     }
 
     fn execute(&mut self, ctx: &egui::Context, change: Change) -> Result<()> {
@@ -278,22 +332,17 @@ impl Hub {
         ensure!(self.work.is_none(), "Wait for the current operation");
         match change {
             Change::Install(i, source) => {
-                let (tx, rx) = mpsc::channel();
-                self.work = Some(rx);
-                let ctx = ctx.clone();
                 let root = local.clone();
-                self.status = format!("Installing {}...", APPS[i].name);
-                thread::spawn(move || {
-                    let result = packages::install(&root, APPS[i], source);
-                    let _ = tx.send(Event::Installed(i, result));
-                    let _ = tx.send(Event::Finished);
-                    ctx.request_repaint();
+                self.status = format!("Installing {}...", APPS[i].title);
+                self.entries[i].issue = None;
+                self.run_job(ctx, move || {
+                    Event::Installed(i, packages::install(&root, APPS[i], source))
                 });
             }
             Change::Remove(i) => {
                 packages::remove(local, APPS[i])?;
                 self.refresh(i);
-                self.status = format!("Removed {}. Settings retained.", APPS[i].name);
+                self.status = format!("Removed {}. Settings retained.", APPS[i].title);
                 self.set_key(ctx, i, None)?;
             }
             Change::Appearance => {
@@ -323,35 +372,72 @@ impl Hub {
                 self.launch(i, false);
             }
         }
-        while let Some(rx) = &self.work {
-            match rx.try_recv() {
-                Ok(Event::Checked(i, res)) => {
-                    self.status = format!("Checked {}", APPS[i].name);
-                    match res {
-                        Ok(pkg) => self.entries[i].latest = Some(pkg),
-                        Err(e) => self.entries[i].issue = Some(format!("{e:#}")),
-                    }
+        let Some(rx) = &self.work else {
+            return;
+        };
+        let result = rx.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        self.work = None;
+        match result {
+            Ok(Event::Scanned(Ok(mut releases))) => {
+                for (entry, &app) in self.entries.iter_mut().zip(APPS) {
+                    entry.checked(releases.take(app, native_arch()));
                 }
-                Ok(Event::Installed(i, result)) => match result {
-                    Ok(v) => {
-                        self.refresh(i);
-                        self.status = format!("Installed {} {v}", APPS[i].name);
+                let unavailable = self
+                    .entries
+                    .iter()
+                    .filter(|e| matches!(e.release, Release::Unavailable(_)))
+                    .count();
+                let ready = self
+                    .entries
+                    .iter()
+                    .filter(|e| e.installed.is_none() && e.offer().is_some())
+                    .count();
+                self.status = format!(
+                    "{} checked  /  {ready} ready to install  /  {unavailable} unavailable",
+                    APPS.len()
+                );
+            }
+            Ok(Event::Checked {
+                index,
+                review,
+                result,
+            }) => {
+                let app = APPS[index];
+                let entry = &mut self.entries[index];
+                entry.checked(result);
+                self.status = match &entry.release {
+                    Release::Available(package) => {
+                        format!("{} {} on GitHub", app.title, package.version)
                     }
-                    Err(e) => {
-                        self.entries[i].issue = Some(format!("{e:#}"));
-                        self.status = format!("Could not install {}", APPS[i].name);
-                    }
-                },
-                Ok(Event::Finished) => {
-                    if self.status.starts_with("Checked ") {
-                        self.status = "Release check finished".into();
-                    }
-                    self.work = None;
+                    _ => format!("Could not check {}", app.title),
+                };
+                if review && let Some(pkg) = entry.offer() {
+                    self.selected = index;
+                    self.pending = Some(Change::Install(index, Source::Github(pkg.clone())));
                 }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.status = "Background job interrupted".into();
-                    self.work = None;
+            }
+            Ok(Event::Installed(i, result)) => match result {
+                Ok(v) => {
+                    self.refresh(i);
+                    self.status = format!("Installed {} {v}", APPS[i].title);
+                }
+                Err(e) => {
+                    self.entries[i].issue = Some(format!("{e:#}"));
+                    self.status = format!("Could not install {}", APPS[i].title);
+                }
+            },
+            other => {
+                self.status = match other {
+                    Ok(Event::Scanned(Err(e))) => format!("{e:#}"),
+                    _ => "Background job interrupted. Try again.".into(),
+                };
+                for e in &mut self.entries {
+                    if matches!(e.release, Release::Checking) {
+                        e.release = Release::Unavailable(self.status.clone());
+                    }
                 }
             }
         }

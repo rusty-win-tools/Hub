@@ -24,7 +24,7 @@ pub fn appearance(local: &Path, product: Product, light: bool, compact: bool) ->
         supports_theme(product),
         "Pulse uses its own appearance settings"
     );
-    let dir = local.join(product.name);
+    let dir = local.join(product.settings_dir);
     fs::create_dir_all(&dir)?;
     p::save(&dir.join("appearance"), [light as u8, compact as u8])?;
     Ok(())

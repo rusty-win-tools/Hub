@@ -33,7 +33,10 @@ impl Page {
             Self::Updates => "ms-windows-store://downloadsandupdates".into(),
             Self::App(app) => match app.store_id() {
                 Some(id) => format!("ms-windows-store://pdp/?ProductId={id}"),
-                None => format!("ms-windows-store://search/?query=Rusty%20{}", app.name),
+                None => format!(
+                    "ms-windows-store://search/?query=Rusty%20{}",
+                    app.title.replace(' ', "%20")
+                ),
             },
         }
     }
@@ -171,6 +174,10 @@ mod tests {
         assert_eq!(
             Page::App(app("Eject")).uri(),
             "ms-windows-store://search/?query=Rusty%20Eject"
+        );
+        assert_eq!(
+            Page::App(app("MarkdownEditor")).uri(),
+            "ms-windows-store://search/?query=Rusty%20Markdown%20Editor"
         );
         for &product in APPS {
             assert!(product.name.bytes().all(|c| c.is_ascii_alphanumeric()));

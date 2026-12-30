@@ -3,6 +3,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     os::windows::{ffi::OsStrExt, process::CommandExt},
@@ -64,7 +65,45 @@ impl Portable {
             output.status.success(),
             "No accessible release. Check repository access and gh sign-in."
         );
-        select(product, native_arch(), &output.stdout)
+        select(
+            product,
+            native_arch(),
+            serde_json::from_slice(&output.stdout)?,
+        )
+    }
+
+    pub fn catalog(&self) -> Result<Releases> {
+        // Fetch version, native asset size and digest together, including apps not installed yet.
+        let output = github()
+            .args([
+                "api",
+                "graphql",
+                "--paginate",
+                "-f",
+                r#"query=query($endCursor:String) {
+                  organization(login:"rusty-win-tools") {
+                    repositories(first:100,after:$endCursor) {
+                      nodes {
+                        name
+                        release:latestRelease {
+                          tag_name:tagName draft:isDraft prerelease:isPrerelease
+                          assets:releaseAssets(first:50) { nodes { name size digest } }
+                        }
+                      }
+                      pageInfo { hasNextPage endCursor }
+                    }
+                  }
+                }"#,
+                "--jq",
+                ".data.organization.repositories.nodes[]",
+            ])
+            .output()
+            .context(NEED_CLI)?;
+        ensure!(
+            output.status.success(),
+            "Could not reach GitHub releases. Check your connection, gh sign-in and repository access."
+        );
+        Releases::parse(&output.stdout)
     }
 }
 
@@ -191,7 +230,48 @@ struct Release {
     tag_name: String,
     draft: bool,
     prerelease: bool,
-    assets: Vec<Asset>,
+    assets: Assets,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Assets {
+    Rest(Vec<Asset>),
+    Graph { nodes: Vec<Asset> },
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    name: String,
+    release: Option<serde_json::Value>,
+}
+
+pub struct Releases(HashMap<String, Option<serde_json::Value>>);
+
+impl Releases {
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        let mut repos = HashMap::new();
+        for row in serde_json::Deserializer::from_slice(bytes).into_iter::<Repository>() {
+            let repo = row.context("Unexpected GitHub catalog response")?;
+            repos.insert(repo.name, repo.release);
+        }
+        ensure!(
+            !repos.is_empty(),
+            "No repositories visible. Check your GitHub access."
+        );
+        Ok(Self(repos))
+    }
+
+    pub fn take(&mut self, app: Product, arch: &str) -> Result<Package> {
+        let value = self
+            .0
+            .remove(app.name)
+            .context("Repository not visible. Check your GitHub access or try again later.")?
+            .context("No stable release published yet.")?;
+        let release =
+            serde_json::from_value(value).context("Incomplete GitHub release information")?;
+        select(app, arch, release)
+    }
 }
 
 #[derive(Deserialize)]
@@ -201,8 +281,7 @@ struct Asset {
     size: u64,
 }
 
-fn select(product: Product, arch: &str, data: &[u8]) -> Result<Package> {
-    let r: Release = serde_json::from_slice(data)?;
+fn select(product: Product, arch: &str, r: Release) -> Result<Package> {
     ensure!(!r.draft && !r.prerelease, "No stable release");
     let v = version(
         r.tag_name
@@ -211,8 +290,10 @@ fn select(product: Product, arch: &str, data: &[u8]) -> Result<Package> {
     )?;
     ensure!(r.tag_name == format!("v{v}"), "Unexpected version tag");
     let name = format!("{}-windows-{arch}.exe", product.name);
-    let asset = r
-        .assets
+    let assets = match r.assets {
+        Assets::Rest(list) | Assets::Graph { nodes: list } => list,
+    };
+    let asset = assets
         .into_iter()
         .find(|a| a.name == name)
         .context("Native EXE is not available yet")?;
@@ -408,7 +489,10 @@ mod tests {
         let first = Portable::detect(root.path().to_owned()).context("Not portable")?;
         let second = Portable::detect(local.path().to_owned()).context("Not portable")?;
         let app = APPS.iter().find(|a| a.name == "Relay").copied().unwrap();
-        let pkg = first.latest(app)?;
+        let pkg = first.catalog()?.take(app, native_arch())?;
+        let single = first.latest(app)?;
+        assert_eq!(pkg.version, single.version);
+        assert_eq!(pkg.digest, single.digest);
         let expected = pkg.version;
         let original = target(&first, app);
         let copy = target(&second, app);
@@ -432,11 +516,10 @@ mod tests {
                 {"name":"Shelf-windows-arm64.exe","digest":format!("sha256:{:x}",Sha256::digest(bytes)),"size":128}
             ]
         });
-        let raw = serde_json::to_vec(&release)?;
         let shelf = APPS.iter().find(|a| a.name == "Shelf").copied().unwrap();
-        let pkg = select(shelf, "arm64", &raw)?;
+        let pkg = select(shelf, "arm64", serde_json::from_value(release.clone())?)?;
         assert!(pkg.version > version("1.2.9")?);
-        assert!(select(shelf, "x64", &raw).is_err());
+        assert!(select(shelf, "x64", serde_json::from_value(release.clone())?).is_err());
         let mut tmp = tempfile::NamedTempFile::new()?;
         tmp.write_all(&bytes)?;
         validate_download(tmp.path(), &pkg)?;
@@ -446,8 +529,65 @@ mod tests {
         for tag in ["v1.2.3-rc1", "1.3.4", "v1.2.3.4", "v1.0.0/other"] {
             let mut v = release.clone();
             v["tag_name"] = tag.into();
-            assert!(select(shelf, "arm64", &serde_json::to_vec(&v)?).is_err());
+            assert!(select(shelf, "arm64", serde_json::from_value(v)?).is_err());
         }
+        for flag in ["draft", "prerelease"] {
+            let mut v = release.clone();
+            v[flag] = true.into();
+            assert!(select(shelf, "arm64", serde_json::from_value(v)?).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn offers_install_then_update_but_never_a_stale_or_older_build() {
+        let mut entry = crate::Entry::default();
+        entry.checked(Ok(Package {
+            version: Version(1, 10, 0),
+            size: 2048,
+            name: "Duo-windows-x64.exe".into(),
+            digest: "a".repeat(64),
+        }));
+        assert!(entry.offer().is_some() && !entry.update());
+        entry.installed = Some(Version(1, 9, 0));
+        assert!(entry.update());
+        for current in [Version(1, 10, 0), Version(2, 0, 0)] {
+            entry.installed = Some(current);
+            assert!(entry.offer().is_none());
+        }
+        entry.installed = Some(Version(1, 9, 0));
+        entry.checked(Err(anyhow::anyhow!("Release withdrawn")));
+        assert!(entry.offer().is_none() && !entry.update());
+        assert_eq!(entry.installed, Some(Version(1, 9, 0)));
+    }
+
+    #[test]
+    fn catalog_maps_by_name_and_isolates_missing_or_invalid_releases() -> Result<()> {
+        let app = |name| *APPS.iter().find(|a| a.name == name).unwrap();
+        let rows = [
+            serde_json::json!({"name":"Bar","release":null}),
+            serde_json::json!({"name":"Fit","release":{"tag_name":"v1.2.0"}}),
+            serde_json::json!({"name":"Duo","release":{
+                "draft":false,"prerelease":false,"tag_name":"v2.3.4",
+                "assets":{"nodes":[
+                    {"name":"Duo-windows-arm64.exe","size":512,"digest":null},
+                    {"name":"Duo-windows-x64.exe","size":1024,"digest":format!("sha256:{}", "a".repeat(64))}
+                ]}
+            }}),
+        ];
+        let input = rows.map(|r| r.to_string()).join("\n");
+        let mut batch = Releases::parse(input.as_bytes())?;
+        for name in ["Bar", "Fit", "Lock"] {
+            assert!(batch.take(app(name), "x64").is_err());
+        }
+        let package = batch.take(app("Duo"), "x64")?;
+        assert_eq!((package.version, package.size), (Version(2, 3, 4), 1024));
+        assert!(
+            Releases::parse(input.as_bytes())?
+                .take(app("Duo"), "arm64")
+                .is_err()
+        );
+        assert!(Releases::parse(b"").is_err());
         Ok(())
     }
 

@@ -1,12 +1,22 @@
 #[derive(Clone, Copy)]
 pub struct Product {
     pub name: &'static str,
+    pub title: &'static str,
+    pub settings_dir: &'static str,
     pub detail: &'static str,
     pub group: &'static str,
     pub icon: &'static [u8],
 }
 
 impl Product {
+    pub fn matches(self, query: &str) -> bool {
+        let query = query.strip_prefix("rusty ").unwrap_or(query);
+        query.is_empty()
+            || self.name.to_ascii_lowercase().contains(query)
+            || self.title.to_ascii_lowercase().contains(query)
+            || self.detail.to_ascii_lowercase().contains(query)
+    }
+
     // Only link directly to published listings, not name reservations.
     pub fn store_id(self) -> Option<&'static str> {
         match self.name {
@@ -22,8 +32,16 @@ impl Product {
 
 macro_rules! app {
     ($name:literal, $detail:literal, $group:literal $(,)?) => {
+        app!($name, $name, $detail, $group, $name)
+    };
+    ($name:literal, $title:literal, $detail:literal, $group:literal $(,)?) => {
+        app!($name, $title, $detail, $group, concat!("Rusty\\", $name))
+    };
+    ($name:literal, $title:literal, $detail:literal, $group:literal, $dir:expr) => {
         Product {
             name: $name,
+            title: $title,
+            settings_dir: $dir,
             detail: $detail,
             group: $group,
             icon: include_bytes!(concat!("..\\assets\\", $name, ".png")),
@@ -245,4 +263,142 @@ pub const APPS: &[Product] = &[
         "Check internet access, Wi-Fi and adapter health",
         "System"
     ),
+    app!(
+        "MarkdownEditor",
+        "Markdown Editor",
+        "Write, preview and export Markdown documents",
+        "Writing"
+    ),
+    app!(
+        "DevTools",
+        "Dev Tools",
+        "Format, convert and inspect developer data offline",
+        "Developer"
+    ),
+    app!(
+        "Notes",
+        "Notes",
+        "Organize and find local notes by topic",
+        "Writing"
+    ),
+    app!(
+        "SoundManager",
+        "Sound Manager",
+        "Adjust output devices and individual app volumes",
+        "System"
+    ),
+    app!(
+        "Awake",
+        "Awake",
+        "Keep the PC awake for a timer or a running app",
+        "System"
+    ),
+    app!(
+        "PowerToys",
+        "Power Toys",
+        "Use everyday Windows desktop utilities",
+        "Workspace"
+    ),
+    app!(
+        "LogViewer",
+        "Log Viewer",
+        "Follow and filter local log files",
+        "Developer"
+    ),
+    app!(
+        "LocalNetworkChatter",
+        "Local Network Chatter",
+        "Chat directly with a teammate on your LAN",
+        "Workspace"
+    ),
+    app!(
+        "LocalNetworkExplorer",
+        "Local Network Explorer",
+        "Browse mapped drives and shared folders",
+        "Files"
+    ),
+    app!(
+        "SpeedTest",
+        "Speed Test",
+        "Measure internet latency and transfer speeds",
+        "System"
+    ),
+    app!(
+        "AzUtilities",
+        "Az Utilities",
+        "Inspect Azure inventory exports and resource IDs",
+        "Developer"
+    ),
+    app!(
+        "AiAgentSuite",
+        "AI Agent Suite",
+        "Run assistant workflows with local models",
+        "Developer"
+    ),
+    app!(
+        "MouseFunny",
+        "Mouse Funny",
+        "Add pointer trails and visual effects",
+        "Creative"
+    ),
+    app!(
+        "FuzzyFinder",
+        "Fuzzy Finder",
+        "Find local files from a few letters of their path",
+        "Files"
+    ),
+    app!(
+        "Terminal",
+        "Terminal",
+        "Work with interactive Windows shells in tabs",
+        "Developer"
+    ),
+    app!(
+        "FileCompressor",
+        "File Compressor",
+        "Create and verify compressed archives",
+        "Files"
+    ),
+    app!(
+        "ImageConverter",
+        "Image Converter",
+        "Convert and resize batches of pictures",
+        "Creative"
+    ),
+    app!(
+        "VideoConverter",
+        "Video Converter",
+        "Transcode video for playback and sharing",
+        "Creative"
+    ),
+    app!(
+        "Timeline",
+        "Timeline",
+        "Map events and milestones on a timeline",
+        "Planning"
+    ),
+    app!(
+        "Clock",
+        "Clock",
+        "Set alarms and timers or run a stopwatch",
+        "Planning"
+    ),
+    app!(
+        "AiAvatar",
+        "AI Avatar",
+        "Design illustrated avatars with local AI",
+        "Creative"
+    ),
 ];
+
+#[test]
+fn find_app_by_display_name_repo_or_feature() {
+    let app = *APPS
+        .iter()
+        .find(|app| app.name == "MarkdownEditor")
+        .unwrap();
+    assert!(app.matches("rusty markdown editor"));
+    assert!(app.matches("markdowneditor"));
+    assert!(app.matches("preview"));
+    assert!(!app.matches("network"));
+}

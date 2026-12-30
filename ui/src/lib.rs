@@ -498,14 +498,15 @@ pub fn empty(ui: &mut Ui, t: Palette, icon: &str, title: &str, text: &str) {
 }
 
 pub fn property(ui: &mut Ui, t: Palette, name: &str, value: &str) {
-    ui.horizontal(|ui| {
-        let w = ui.available_width();
-        ui.add_sized(
-            [w * 0.32, 24.],
-            Label::new(small(t, name)).halign(Align::Min).truncate(),
-        );
-        ui.add(Label::new(RichText::new(value).font(bold(BODY))).truncate())
-            .on_hover_text(value);
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 24.;
+        ui.horizontal(|ui| {
+            let label_width = (ui.available_width() * 0.32).min(84.);
+            let label = ui.label(small(t, name));
+            ui.add_space((label_width - label.rect.width() - ui.spacing().item_spacing.x).max(0.));
+            ui.add(Label::new(RichText::new(value).font(bold(BODY))).truncate())
+                .on_hover_text(value);
+        });
     });
 }
 
@@ -524,25 +525,53 @@ pub fn text(ui: &Ui, rect: Rect, value: &str, font: FontId, color: Color32, alig
     ui.painter().with_clip_rect(rect).galley(at, galley, color);
 }
 
-pub fn item(
-    ui: &mut Ui,
-    t: Palette,
-    icon: Option<TextureId>,
-    title: &str,
-    detail: &str,
-    selected: bool,
-) -> Response {
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 62.), Sense::click());
+pub struct Item<'a> {
+    pub height: f32,
+    pub icon: Option<TextureId>,
+    pub title: &'a str,
+    pub detail: &'a str,
+    pub chips: &'a [(&'a str, Color32)],
+    pub selected: bool,
+    pub action: Option<&'a str>,
+    pub enabled: bool,
+}
+
+pub fn item_height(width: f32) -> f32 {
+    if width < 600. { 88. } else { 68. }
+}
+
+pub fn item(ui: &mut Ui, t: Palette, item: Item<'_>) -> (Response, Option<Response>) {
+    let Item {
+        height,
+        icon,
+        title,
+        detail,
+        chips,
+        selected,
+        action,
+        enabled,
+    } = item;
+    let width = ui.available_width();
+    let (id, rect) = ui.allocate_space(vec2(width, height));
+    let compact = height > 68.;
+    let button_width = if action.is_some() { 88. } else { 0. };
+    let mut hit = rect;
+    hit.max.x -= button_width;
+    let r = ui.interact(hit, id, Sense::click());
     r.widget_info(|| {
         WidgetInfo::selected(
             WidgetType::SelectableLabel,
             ui.is_enabled(),
             selected,
-            title,
+            std::iter::once(title)
+                .chain(chips.iter().map(|c| c.0))
+                .chain([detail])
+                .collect::<Vec<_>>()
+                .join(", "),
         )
     });
     if !ui.is_rect_visible(rect) {
-        return r;
+        return (r, None);
     }
     let bg = if selected {
         t.hover
@@ -551,10 +580,26 @@ pub fn item(
     } else {
         t.panel
     };
-    ui.painter().rect_filled(rect, RADIUS, bg);
+    let painter = ui.painter();
+    painter.rect_filled(rect, 12, bg);
+    if r.has_focus() || selected {
+        painter.rect_stroke(
+            rect,
+            12,
+            Stroke::new(
+                1_f32,
+                if r.has_focus() {
+                    t.accent
+                } else {
+                    t.line.lerp_to_gamma(t.accent, 0.48)
+                },
+            ),
+            StrokeKind::Inside,
+        );
+    }
     if selected {
         ui.painter().rect_filled(
-            Rect::from_min_size(rect.min + vec2(0., 10.), vec2(3., 42.)),
+            Rect::from_min_size(rect.min + vec2(0., 12.), vec2(3., height - 24.)),
             2,
             t.accent,
         );
@@ -562,37 +607,81 @@ pub fn item(
     let left = if let Some(icon) = icon {
         ui.painter().image(
             icon,
-            Rect::from_min_size(rect.min + vec2(12., 12.), vec2(38., 38.)),
+            Rect::from_center_size(pos2(rect.left() + 33., rect.center().y), vec2(40., 40.)),
             Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
             Color32::WHITE,
         );
-        60.
+        64.
     } else {
         12.
     };
-    let line = |y| {
-        Rect::from_min_size(
-            rect.min + vec2(left, y),
-            vec2((rect.width() - left - 12.).max(1.), 22.),
-        )
+    let start = rect.left() + left;
+    let end = hit.right() - 10.;
+    let tags: Vec<_> = chips
+        .iter()
+        .map(|&(label, color)| {
+            (
+                painter.layout_no_wrap(label.into(), bold(12.), color),
+                color,
+            )
+        })
+        .collect();
+    let group_width: f32 = tags.iter().map(|(g, _)| g.size().x + 21.).sum();
+    let mut x = if compact {
+        start
+    } else {
+        end - group_width + 5.
+    };
+    let chip_y = rect.top() + if compact { 66. } else { 21. };
+    for (galley, color) in tags {
+        let w = galley.size().x + 16.;
+        let bounds = Rect::from_center_size(pos2(x + w * 0.5, chip_y), vec2(w, 22.));
+        painter.rect_filled(bounds, 11, t.panel.lerp_to_gamma(color, 0.11));
+        painter.galley(bounds.center() - galley.size() * 0.5, galley, color);
+        x += w + 5.;
+    }
+    let line = |y: f32, to: f32| {
+        Rect::from_min_size(pos2(start, rect.top() + y), vec2((to - start).max(1.), 22.))
     };
     text(
         ui,
-        line(8.),
+        line(9., if compact { end } else { end - group_width - 4. }),
         title,
-        bold(BODY),
+        bold(16.),
         if selected { t.accent } else { t.ink },
         Align::Min,
     );
     text(
         ui,
-        line(32.),
+        line(if compact { 31. } else { 34. }, end),
         detail,
         FontId::proportional(CAPTION),
         t.sub,
         Align::Min,
     );
-    r.on_hover_cursor(CursorIcon::PointingHand)
+    let action = action.map(|label| {
+        let bounds = Rect::from_center_size(
+            pos2(
+                rect.right() - 48.,
+                rect.top() + if compact { 32. } else { 34. },
+            ),
+            vec2(76., 34.),
+        );
+        let button = Button::new(RichText::new(label).font(bold(14.)).color(t.accent))
+            .fill(t.panel.lerp_to_gamma(t.accent, 0.09))
+            .stroke(Stroke::new(1_f32, t.line.lerp_to_gamma(t.accent, 0.4)))
+            .corner_radius(RADIUS);
+        let mut actions = ui.new_child(
+            UiBuilder::new()
+                .max_rect(bounds)
+                .layout(Layout::top_down_justified(Align::Center)),
+        );
+        if !enabled {
+            actions.disable();
+        }
+        actions.add_sized(bounds.size(), button)
+    });
+    (r.on_hover_cursor(CursorIcon::PointingHand), action)
 }
 
 pub fn bytes(n: u64) -> String {
