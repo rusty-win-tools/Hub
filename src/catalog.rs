@@ -9,12 +9,104 @@ pub struct Product {
 }
 
 impl Product {
+    pub fn handoff_detail(self) -> &'static str {
+        match self.name {
+            "Battery" => "Open a Windows battery report (XML) or Battery export (JSON)",
+            "Boot" => "Open startup events (XML) or a Boot export (JSON)",
+            "Sleep" => "Open System sleep events (XML) or a Sleep export (JSON)",
+            "Drift" => "Review a Drift snapshot before saving it to your library",
+            "Migration" => "Review a Migration plan or WinGet export without installing apps",
+            "Replay" => "Open an indexed AVI recorded by Replay",
+            "Rewind" => "Review folders before tracking them. No snapshot is taken",
+            "Photos" => "Compare pictures, including photos in subfolders",
+            "Fonts" => "Preview local fonts without activating them",
+            "Preflight" => "Check one document or project folder without changing files",
+            "Webcam" => "Load a background without starting the camera",
+            "Scanner" => "Import page images into a document, up to 48 pages or 120 MP",
+            "Subtitle" => "Open subtitles, a Rusty Subtitle project or a media file",
+            "Recipes" => "Add inputs for review without running a recipe",
+            "Commander" => "Open folders in tabs and highlight files without running them",
+            "Sync" => "Review a pair of folders before starting synchronization",
+            "Fleet" => "Find repositories in folders and review them before trusting",
+            "Fetch" => "Review shortcuts or text lists before adding links to the queue",
+            "Grid" => "Open a table from a CSV, Excel or Parquet file",
+            "Paper" => "Open a PDF for editing, forms, signatures or redaction",
+            "Diagram" => "Open an editable diagram project",
+            "Cinema" => "Add local media and SRT or VTT subtitles to a playlist",
+            "Crash" => "Open a Rusty Crash report exported as JSON",
+            "Print" => "Review PDFs and images, or import one CSV for address labels",
+            "Wave" => "Load an audio file for waveform editing",
+            _ => self.detail,
+        }
+    }
+
     pub fn matches(self, query: &str) -> bool {
-        let query = query.strip_prefix("rusty ").unwrap_or(query);
-        query.is_empty()
-            || self.name.to_ascii_lowercase().contains(query)
-            || self.title.to_ascii_lowercase().contains(query)
-            || self.detail.to_ascii_lowercase().contains(query)
+        self.matches_with(query, "")
+    }
+
+    pub fn handoff_matches(self, query: &str) -> bool {
+        self.matches_with(query, self.handoff_detail())
+    }
+
+    fn matches_with(self, query: &str, extra: &str) -> bool {
+        let text = format!(
+            "Rusty {} {} {} {} {} {extra}",
+            self.name,
+            self.title,
+            self.group,
+            self.detail,
+            self.keywords()
+        )
+        .to_lowercase();
+        query
+            .split_whitespace()
+            .all(|word| text.contains(&word.to_lowercase()))
+    }
+
+    fn keywords(self) -> &'static str {
+        match self.name {
+            "PowerToys" => {
+                "toolbox zones window tiling on top color picker ruler preview image resizer checksum registry hosts file tray ocr"
+            }
+            "Lens" | "Scanner" => "ocr photo document scan",
+            "Photos" => "blur similar duplicate burst cull",
+            "DevTools" | "Bench" => "json csv codecs base64 url formatter",
+            "LogViewer" => "tail follow regex log file json",
+            "Notes" | "MarkdownEditor" | "Writer" => "md markdown text editor",
+            "Boot" => "startup duration delay performance",
+            "Drift" => "drivers updates changes compare windows",
+            "Battery" => "capacity charging health drain",
+            "Sleep" | "Awake" => "power suspend idle wake",
+            "Rewind" => "undo restore recover file history backup",
+            "Captions" | "Subtitle" => "speech transcription translate srt vtt",
+            "Webcam" => "camera effects framing filters",
+            "Batch" | "Recipes" => "workflow automate automation rename files",
+            "Relay" => "lan share copy transfer",
+            "Cut" | "Frame" => "subtitle video captions srt vtt",
+            "FileCompressor" | "Unpack" => "zip archive compress",
+            "Lock" => "file in use locked processes",
+            "Pulse" => "system cpu ram gpu memory disk network monitor",
+            "AiAgentSuite" | "AiAvatar" => "ai local model",
+            "Tally" | "Ledger" | "Receipts" => "price money cost budget",
+            "Commander" => "explorer manager dual pane folders copy move rename search",
+            "Sync" => "continuous synchronization folder pair compare NAS drive network",
+            "Fetch" => "downloads link url queue pause resume schedule browser extension",
+            "Grid" => "spreadsheet data table xls xlsx csv parquet filter analysis",
+            "Fleet" => {
+                "git github repositories branches builds ci actions pipelines releases pull request"
+            }
+            "Wave" => "sound waveform editor noise reduction wav mp3 convert",
+            "Crash" => "blue screen bsod crash dump minidump reliability failures",
+            "Paper" => "pdf document forms fill sign signatures redaction redact ocr",
+            "Print" => "printer queue jobs spooler booklet labels",
+            "Bluetooth" => "wireless paired devices battery connection profiles",
+            "Mirror" => "screen display stream casting share projection",
+            "Uninstall" => "remove installed software programs leftovers history",
+            "Patch" => "winget packages upgrade software updates",
+            "Diagram" => "flowchart whiteboard architecture mind map connectors",
+            "Cinema" => "video movies media playback subtitles playlist picture in picture pip",
+            _ => "",
+        }
     }
 
     // Only link directly to published listings, not name reservations.
@@ -296,7 +388,7 @@ pub const APPS: &[Product] = &[
     app!(
         "PowerToys",
         "Power Toys",
-        "Use everyday Windows desktop utilities",
+        "Arrange windows and work with files, images and text",
         "Workspace"
     ),
     app!(
@@ -389,7 +481,196 @@ pub const APPS: &[Product] = &[
         "Design illustrated avatars with local AI",
         "Creative"
     ),
+    app!(
+        "Replay",
+        "Replay",
+        "Keep a rolling recording of a chosen window",
+        "Creative"
+    ),
+    app!(
+        "Rewind",
+        "Rewind",
+        "Browse folder history and recover earlier files",
+        "Files"
+    ),
+    app!(
+        "Drift",
+        "Drift",
+        "Compare Windows, application and driver snapshots",
+        "System"
+    ),
+    app!(
+        "Captions",
+        "Captions",
+        "Caption live audio and review transcripts",
+        "Writing"
+    ),
+    app!(
+        "Recipes",
+        "Recipes",
+        "Build visual workflows for batches of files",
+        "Workspace"
+    ),
+    app!(
+        "Battery",
+        "Battery",
+        "Track battery health, charging and overnight drain",
+        "System"
+    ),
+    app!(
+        "Boot",
+        "Boot",
+        "Inspect Windows startup timing and slowdowns",
+        "System"
+    ),
+    app!(
+        "Photos",
+        "Photos",
+        "Compare similar shots and keep the best photos",
+        "Creative"
+    ),
+    app!(
+        "Preflight",
+        "Preflight",
+        "Check offline files, fonts and presentation links",
+        "Files"
+    ),
+    app!(
+        "Webcam",
+        "Webcam",
+        "Frame and style live camera video",
+        "Creative"
+    ),
+    app!(
+        "Fonts",
+        "Fonts",
+        "Compare typefaces and temporarily load fonts",
+        "Creative"
+    ),
+    app!(
+        "Migration",
+        "Migration",
+        "Plan a move to another PC and transfer settings",
+        "System"
+    ),
+    app!(
+        "Subtitle",
+        "Subtitle",
+        "Create, edit and synchronize subtitles",
+        "Creative"
+    ),
+    app!(
+        "Scanner",
+        "Scanner",
+        "Correct perspective and scan documents to PDF",
+        "Files"
+    ),
+    app!(
+        "Sleep",
+        "Sleep",
+        "Investigate sleep blockers and wake events",
+        "System"
+    ),
+    app!(
+        "Commander",
+        "Commander",
+        "Browse and organize files in two panes",
+        "Files"
+    ),
+    app!(
+        "Sync",
+        "Sync",
+        "Keep folders in sync across PCs, drives and NAS",
+        "Files"
+    ),
+    app!(
+        "Fetch",
+        "Fetch",
+        "Queue, schedule and resume downloads",
+        "Files"
+    ),
+    app!(
+        "Grid",
+        "Grid",
+        "Analyze large CSV, Excel and Parquet tables",
+        "Developer"
+    ),
+    app!(
+        "Fleet",
+        "Fleet",
+        "Manage Git repositories, builds and releases",
+        "Developer"
+    ),
+    app!(
+        "Wave",
+        "Wave",
+        "Edit waveforms, reduce noise and convert audio",
+        "Creative"
+    ),
+    app!(
+        "Crash",
+        "Crash",
+        "Investigate crashes and Windows reliability",
+        "System"
+    ),
+    app!(
+        "Paper",
+        "Paper",
+        "Fill, sign, redact and edit PDFs with offline OCR",
+        "Files"
+    ),
+    app!(
+        "Print",
+        "Print",
+        "Manage printers, queues, booklets and labels",
+        "System"
+    ),
+    app!(
+        "Bluetooth",
+        "Bluetooth",
+        "Review paired devices, battery and profiles",
+        "System"
+    ),
+    app!(
+        "Mirror",
+        "Mirror",
+        "Mirror a screen and cast between devices",
+        "Workspace"
+    ),
+    app!(
+        "Uninstall",
+        "Uninstall",
+        "Review installed apps, history and leftovers",
+        "System"
+    ),
+    app!(
+        "Patch",
+        "Patch",
+        "Review and apply updates from package managers",
+        "System"
+    ),
+    app!(
+        "Diagram",
+        "Diagram",
+        "Draw flowcharts, mind maps and architecture boards",
+        "Creative"
+    ),
+    app!(
+        "Cinema",
+        "Cinema",
+        "Play local media, playlists and subtitles",
+        "Creative"
+    ),
 ];
+
+#[test]
+fn handoff_search_combines_app_and_input_terms() {
+    let migration = *APPS.iter().find(|p| p.name == "Migration").unwrap();
+    assert!(migration.handoff_matches("WinGet system"));
+    assert!(migration.handoff_matches("transfer settings"));
+    assert!(!migration.handoff_matches("boot xml"));
+    assert!(!migration.matches("WinGet"));
+}
 
 #[test]
 fn find_app_by_display_name_repo_or_feature() {
@@ -401,4 +682,39 @@ fn find_app_by_display_name_repo_or_feature() {
     assert!(app.matches("markdowneditor"));
     assert!(app.matches("preview"));
     assert!(!app.matches("network"));
+}
+
+#[test]
+fn task_search_matches_new_tools_across_names_categories_and_features() {
+    for (name, query) in [
+        ("Fleet", "Developer CI branches"),
+        ("Paper", "PDF sign OCR"),
+        ("Grid", "Excel parquet spreadsheet"),
+        ("Fetch", "browser schedule resume"),
+        ("Sync", "folder NAS"),
+        ("Cinema", "subtitles pip"),
+        ("Commander", "explorer dual pane"),
+    ] {
+        let product = APPS.iter().find(|a| a.name == name).unwrap();
+        assert!(product.matches(query), "{query}");
+    }
+}
+
+#[test]
+fn cross_field_task_search_keeps_each_app_in_its_own_settings_folder() {
+    let found = APPS
+        .iter()
+        .filter(|a| a.matches("RUSTY  startup   system"))
+        .map(|a| a.name)
+        .collect::<Vec<_>>();
+    assert!(found.contains(&"Boot"));
+    let mut directories = std::collections::HashSet::new();
+    for &app in APPS {
+        assert!(
+            directories.insert(app.settings_dir.to_lowercase()),
+            "{}",
+            app.name
+        );
+        assert!(GROUPS[1..].contains(&app.group));
+    }
 }

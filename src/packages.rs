@@ -419,15 +419,28 @@ pub fn remove(local: &Portable, product: Product) -> Result<()> {
     fs::remove_file(path).context("Close this app before removing it")
 }
 
-pub fn launch(local: &Portable, product: Product, args: &[PathBuf]) -> Result<()> {
+pub fn launch(local: &Portable, product: Product, items: &[crate::handoff::Item]) -> Result<()> {
     let file = target(local, product);
-    inspect(&file, product)?;
-    Command::new(&file)
-        .args(args)
-        .current_dir(file.parent().context("Invalid app location")?)
+    let version = inspect(&file, product)?;
+    launch_command(&file, product.name, version, items)?
         .spawn()
         .context("Could not start app")?;
     Ok(())
+}
+
+fn launch_command(
+    file: &Path,
+    name: &str,
+    version: Version,
+    items: &[crate::handoff::Item],
+) -> Result<Command> {
+    let mut app = Command::new(file);
+    if !items.is_empty() {
+        let (mode, paths) = crate::handoff::prepare(name, version, items)?;
+        app.args(mode.switch()).args(paths);
+    }
+    app.current_dir(file.parent().context("Invalid app location")?);
+    Ok(app)
 }
 
 #[cfg(test)]
@@ -435,6 +448,39 @@ mod tests {
     use super::*;
     use crate::catalog::APPS;
     use std::io::Write;
+
+    #[test]
+    fn portable_launch_preserves_paths_and_uses_only_the_destinations_switch() -> Result<()> {
+        use crate::handoff::Item;
+        use std::ffi::OsStr;
+
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("one & two.PNG");
+        fs::write(&path, b"")?;
+        let items = [Item::open(&path)?];
+        let exe = dir.path().join("Sample.exe");
+        let command = |name, items: &[Item]| launch_command(&exe, name, Version(1, 2, 0), items);
+        for name in [
+            "Canvas",
+            "ImageConverter",
+            "FileCompressor",
+            "Webcam",
+            "Photos",
+            "Scanner",
+        ] {
+            assert!(
+                command(name, &items)?
+                    .get_args()
+                    .eq([OsStr::new("--handoff"), path.as_os_str()])
+            );
+        }
+        for name in ["Relay", "Recipes", "PowerToys", "Shelf"] {
+            assert!(command(name, &items)?.get_args().eq([path.as_os_str()]));
+        }
+        assert_eq!(command("Canvas", &[])?.get_args().len(), 0);
+        assert!(command("Agenda", &items).is_err());
+        Ok(())
+    }
 
     #[test]
     fn only_a_confirmed_unpackaged_process_can_manage_exes() {

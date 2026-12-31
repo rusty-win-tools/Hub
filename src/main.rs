@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
+mod handoff;
 mod packages;
 mod preferences;
 mod store;
@@ -127,7 +128,8 @@ struct Hub {
     status: String,
     light: bool,
     compact: bool,
-    files: Vec<PathBuf>,
+    files: Vec<handoff::Item>,
+    destination: String,
 }
 
 impl Hub {
@@ -162,12 +164,10 @@ impl Hub {
             status: "Ready".into(),
             light: false,
             compact: false,
-            files: std::env::args_os()
-                .skip(1)
-                .map(PathBuf::from)
-                .filter(|p| p.is_file())
-                .collect(),
+            files: Vec::new(),
+            destination: String::new(),
         };
+        hub.add_files(std::env::args_os().skip(1).map(PathBuf::from).collect());
         if !hub.files.is_empty() {
             hub.tab = 3;
         }
@@ -252,20 +252,21 @@ impl Hub {
     }
 
     fn launch(&mut self, i: usize, handoff: bool) {
-        let args = if handoff { &self.files[..] } else { &[] };
+        let items = if handoff { &self.files[..] } else { &[] };
         let result = match &self.portable {
-            Some(local) => packages::launch(local, APPS[i], args),
-            None => store::launch(APPS[i], args),
+            Some(local) => packages::launch(local, APPS[i], items),
+            None => store::launch(APPS[i], items),
         };
         if let Err(e) = result {
             self.refresh(i);
             self.shell
                 .notice(format!("Could not launch {}: {e:#}", APPS[i].title));
         } else if handoff {
+            let count = items.iter().filter(|item| item.selected).count();
+            let noun = if count == 1 { "item" } else { "items" };
             self.shell.notice(format!(
-                "Opened {} with {} files",
-                APPS[i].name,
-                self.files.len()
+                "Asked {} to open {count} selected {noun}.",
+                APPS[i].title
             ));
         }
     }

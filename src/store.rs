@@ -1,5 +1,6 @@
 use crate::{
     catalog::Product,
+    handoff::{self, Item, Mode},
     packages::{self, Version},
 };
 use anyhow::{Context, Result, ensure};
@@ -116,30 +117,45 @@ pub fn installed(app: Product) -> Result<Option<Version>> {
     Ok(latest)
 }
 
-fn arguments(paths: &[PathBuf]) -> Result<HSTRING> {
+fn arguments(mode: Mode, paths: &[PathBuf]) -> Result<HSTRING> {
     let mut args = Vec::new();
+    if !paths.is_empty()
+        && let Some(switch) = mode.switch()
+    {
+        args.extend(switch.encode_utf16());
+    }
     for path in paths {
         let path = std::path::absolute(path)?;
         let wide: Vec<_> = path.as_os_str().encode_wide().collect();
         ensure!(
-            !wide.contains(&0)
-                && !wide.contains(&(b'"' as u16))
-                && !wide.ends_with(&[b'\\' as u16]),
+            !wide.contains(&0) && !wide.contains(&(b'"' as u16)),
             "Invalid file path"
         );
         if !args.is_empty() {
             args.push(b' ' as u16);
         }
         args.push(b'"' as u16);
+        let trailing = wide
+            .iter()
+            .rev()
+            .take_while(|&&c| c == b'\\' as u16)
+            .count();
         args.extend(wide);
+        args.extend(std::iter::repeat_n(b'\\' as u16, trailing));
         args.push(b'"' as u16);
     }
     Ok(HSTRING::from_wide(&args))
 }
 
-pub fn launch(app: Product, paths: &[PathBuf]) -> Result<()> {
+pub fn launch(app: Product, items: &[Item]) -> Result<()> {
     let id = HSTRING::from(format!("{}!App", family(app)));
-    let args = arguments(paths)?;
+    let args = if items.is_empty() {
+        HSTRING::new()
+    } else {
+        let version = installed(app)?.context("This Store app is not installed")?;
+        let (mode, paths) = handoff::prepare(app.name, version, items)?;
+        arguments(mode, &paths)?
+    };
     unsafe {
         let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         if init != RPC_E_CHANGED_MODE {
@@ -196,13 +212,20 @@ mod tests {
 
     #[test]
     fn handoff_passes_individual_absolute_paths_without_a_command_shell() -> Result<()> {
-        let args = arguments(&[r"C:\Two Words\one.txt".into(), r"C:\A&B\two.txt".into()])?;
+        let args = arguments(
+            Mode::Paths,
+            &[r"C:\Two Words\one.txt".into(), r"C:\A&B\two.txt".into()],
+        )?;
         assert_eq!(
             args.to_string(),
             r#""C:\Two Words\one.txt" "C:\A&B\two.txt""#
         );
-        assert!(arguments(&[r#"C:\bad"quote"#.into()]).is_err());
-        assert!(arguments(&[])?.is_empty());
+        assert!(arguments(Mode::Paths, &[r#"C:\bad"quote"#.into()]).is_err());
+        assert!(arguments(Mode::Drop, &[])?.is_empty());
+        assert_eq!(
+            arguments(Mode::Drop, &[r"C:\".into(), r"C:\My folder".into()])?.to_string(),
+            r#"--handoff "C:\\" "C:\My folder""#
+        );
         Ok(())
     }
 }
