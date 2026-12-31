@@ -9,7 +9,7 @@ The library lists 113 companion apps; Hub itself is updated separately.
 
 ## Windows downloads
 
-Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+Choose the download that matches **Settings > System > About > System type**. No GitHub account is required.
 
 | Your PC | Installer | Portable |
 | --- | --- | --- |
@@ -20,7 +20,9 @@ Sign in to GitHub with access to this repository. Check **Settings > System > Ab
 - **Portable:** Extract the ZIP to a folder and run `Hub.exe`. No setup is required.
 
 The [latest release](https://github.com/rusty-win-tools/Hub/releases/latest) includes standalone executables and checksums.
-To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
+To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
+`Get-FileHash .\Hub-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
+Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
 
 ## Find and install apps
 
@@ -135,7 +137,7 @@ To check local app builds instead, set `RUSTY_HUB_TEST_APPS` to a semicolon-sepa
 list of paths to named EXEs, then run `cargo test --locked import_named_builds_offline -- --ignored`.
 
 CI runs on x64 and ARM64. Passing `main` builds publish a GitHub release.
-[Microsoft Store packaging](store/README.md) is separate.
+[Microsoft Store packaging](store/README.md) is paused.
 
 ### Build the Windows installer
 
