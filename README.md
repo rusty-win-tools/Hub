@@ -5,6 +5,7 @@
 Find, install and update Rusty apps from one Windows library. Search by name
 or feature, pin the tools you use every day and pass files between them.
 The catalog and its icons are built in. Hub starts without contacting GitHub.
+The library lists 113 companion apps; Hub itself is updated separately.
 
 ## Windows downloads
 
@@ -90,8 +91,21 @@ subfolders at startup. **Scanner** accepts up to 48 page images from Hub.
 Choose one JPEG or PNG for a **Webcam** background, a Replay-recorded AVI for
 **Replay**, or one subtitle, project or media file for **Subtitle**.
 
+Open folders and highlight files in **Commander**, review a non-overlapping folder
+pair in **Sync**, or search selected folders for repositories in **Fleet**.
+For **Fetch**, select `.url` shortcuts or UTF-8 `.txt` link lists. Review the
+links before queuing them. No handoff starts a sync, build or download.
+
+**Grid** opens one CSV, TSV, Excel, OpenDocument spreadsheet or Parquet file.
+Choose a PDF for **Paper**, a `.diagram` board for **Diagram**, or PDFs and
+images for **Print**. Send a single CSV separately for address labels. Open
+one audio file for editing in **Wave**, or send
+local media together with SRT or VTT subtitles to **Cinema**. Supported
+codecs depend on the app and the Windows installation.
+
 For reports, choose one XML or JSON file for **Battery**, **Boot** or **Sleep**,
-a **Drift** snapshot, or a **Migration** plan or WinGet export in JSON.
+a **Drift** snapshot, a **Crash** JSON report, or a **Migration** plan or
+WinGet export in JSON.
 Hub filters by extension. Search for terms such as `WinGet` or `startup events`
 to find the app that matches the report's contents.
 Opening a plan does not install apps or apply settings.

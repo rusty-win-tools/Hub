@@ -25,6 +25,17 @@ impl Product {
             "Scanner" => "Import page images into a document, up to 48 pages or 120 MP",
             "Subtitle" => "Open subtitles, a Rusty Subtitle project or a media file",
             "Recipes" => "Add inputs for review without running a recipe",
+            "Commander" => "Open folders in tabs and highlight files without running them",
+            "Sync" => "Review a pair of folders before starting synchronization",
+            "Fleet" => "Find repositories in folders and review them before trusting",
+            "Fetch" => "Review shortcuts or text lists before adding links to the queue",
+            "Grid" => "Open a table from a CSV, Excel or Parquet file",
+            "Paper" => "Open a PDF for editing, forms, signatures or redaction",
+            "Diagram" => "Open an editable diagram project",
+            "Cinema" => "Add local media and SRT or VTT subtitles to a playlist",
+            "Crash" => "Open a Rusty Crash report exported as JSON",
+            "Print" => "Review PDFs and images, or import one CSV for address labels",
+            "Wave" => "Load an audio file for waveform editing",
             _ => self.detail,
         }
     }
@@ -77,6 +88,23 @@ impl Product {
             "Pulse" => "system cpu ram gpu memory disk network monitor",
             "AiAgentSuite" | "AiAvatar" => "ai local model",
             "Tally" | "Ledger" | "Receipts" => "price money cost budget",
+            "Commander" => "explorer manager dual pane folders copy move rename search",
+            "Sync" => "continuous synchronization folder pair compare NAS drive network",
+            "Fetch" => "downloads link url queue pause resume schedule browser extension",
+            "Grid" => "spreadsheet data table xls xlsx csv parquet filter analysis",
+            "Fleet" => {
+                "git github repositories branches builds ci actions pipelines releases pull request"
+            }
+            "Wave" => "sound waveform editor noise reduction wav mp3 convert",
+            "Crash" => "blue screen bsod crash dump minidump reliability failures",
+            "Paper" => "pdf document forms fill sign signatures redaction redact ocr",
+            "Print" => "printer queue jobs spooler booklet labels",
+            "Bluetooth" => "wireless paired devices battery connection profiles",
+            "Mirror" => "screen display stream casting share projection",
+            "Uninstall" => "remove installed software programs leftovers history",
+            "Patch" => "winget packages upgrade software updates",
+            "Diagram" => "flowchart whiteboard architecture mind map connectors",
+            "Cinema" => "video movies media playback subtitles playlist picture in picture pip",
             _ => "",
         }
     }
@@ -543,6 +571,96 @@ pub const APPS: &[Product] = &[
         "Investigate sleep blockers and wake events",
         "System"
     ),
+    app!(
+        "Commander",
+        "Commander",
+        "Browse and organize files in two panes",
+        "Files"
+    ),
+    app!(
+        "Sync",
+        "Sync",
+        "Keep folders in sync across PCs, drives and NAS",
+        "Files"
+    ),
+    app!(
+        "Fetch",
+        "Fetch",
+        "Queue, schedule and resume downloads",
+        "Files"
+    ),
+    app!(
+        "Grid",
+        "Grid",
+        "Analyze large CSV, Excel and Parquet tables",
+        "Developer"
+    ),
+    app!(
+        "Fleet",
+        "Fleet",
+        "Manage Git repositories, builds and releases",
+        "Developer"
+    ),
+    app!(
+        "Wave",
+        "Wave",
+        "Edit waveforms, reduce noise and convert audio",
+        "Creative"
+    ),
+    app!(
+        "Crash",
+        "Crash",
+        "Investigate crashes and Windows reliability",
+        "System"
+    ),
+    app!(
+        "Paper",
+        "Paper",
+        "Fill, sign, redact and edit PDFs with offline OCR",
+        "Files"
+    ),
+    app!(
+        "Print",
+        "Print",
+        "Manage printers, queues, booklets and labels",
+        "System"
+    ),
+    app!(
+        "Bluetooth",
+        "Bluetooth",
+        "Review paired devices, battery and profiles",
+        "System"
+    ),
+    app!(
+        "Mirror",
+        "Mirror",
+        "Mirror a screen and cast between devices",
+        "Workspace"
+    ),
+    app!(
+        "Uninstall",
+        "Uninstall",
+        "Review installed apps, history and leftovers",
+        "System"
+    ),
+    app!(
+        "Patch",
+        "Patch",
+        "Review and apply updates from package managers",
+        "System"
+    ),
+    app!(
+        "Diagram",
+        "Diagram",
+        "Draw flowcharts, mind maps and architecture boards",
+        "Creative"
+    ),
+    app!(
+        "Cinema",
+        "Cinema",
+        "Play local media, playlists and subtitles",
+        "Creative"
+    ),
 ];
 
 #[test]
@@ -564,6 +682,22 @@ fn find_app_by_display_name_repo_or_feature() {
     assert!(app.matches("markdowneditor"));
     assert!(app.matches("preview"));
     assert!(!app.matches("network"));
+}
+
+#[test]
+fn task_search_matches_new_tools_across_names_categories_and_features() {
+    for (name, query) in [
+        ("Fleet", "Developer CI branches"),
+        ("Paper", "PDF sign OCR"),
+        ("Grid", "Excel parquet spreadsheet"),
+        ("Fetch", "browser schedule resume"),
+        ("Sync", "folder NAS"),
+        ("Cinema", "subtitles pip"),
+        ("Commander", "explorer dual pane"),
+    ] {
+        let product = APPS.iter().find(|a| a.name == name).unwrap();
+        assert!(product.matches(query), "{query}");
+    }
 }
 
 #[test]

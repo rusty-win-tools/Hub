@@ -122,6 +122,41 @@ pub fn route(name: &str, selection: &[&Item]) -> Option<Route> {
             Some(direct)
         }
         "Replay" if n == 1 && all("avi") => Some(native_drop),
+        "Commander" => Some(native_drop),
+        "Sync" if n <= 2 && folders == n && named() => {
+            if n == 2 {
+                let left = PathBuf::from(selection[0].path.to_string_lossy().to_lowercase());
+                let right = PathBuf::from(selection[1].path.to_string_lossy().to_lowercase());
+                if left.starts_with(&right) || right.starts_with(&left) {
+                    return None;
+                }
+            }
+            Some(native_drop)
+        }
+        "Fleet" if folders == n && named() => Some(native_drop),
+        "Fetch" if all("txt url") => Some(native_drop),
+        "Crash" if n == 1 && all("json") => Some(native_drop),
+        "Diagram" if n == 1 && all("diagram") => Some(native_drop),
+        "Paper" if n == 1 && all("pdf") => Some(native_drop),
+        "Grid" if n == 1 && all("csv tsv xlsx xls xlsb xlsm ods parquet") => Some(native_drop),
+        "Print" if (n == 1 && all("csv")) || all("pdf png jpg jpeg bmp webp tif tiff") => {
+            Some(native_drop)
+        }
+        "Wave"
+            if n == 1
+                && all(
+                    "wav wave aif aiff aifc flac mp3 mp2 mp1 ogg oga aac adts m4a mp4 caf mka",
+                ) =>
+        {
+            Some(native_drop)
+        }
+        "Cinema"
+            if all(
+                "mp4 m4v mov mkv avi wmv asf webm mpg mpeg ts m2ts mts 3gp mp3 m4a m4b aac flac wav wma ogg oga opus aif aiff srt vtt",
+            ) =>
+        {
+            Some(native_drop)
+        }
         "Rewind" if folders == n && named() => Some(native_drop),
         "Drift" | "Migration" if n == 1 && all("json") => Some(native_drop),
         "Battery" | "Boot" | "Sleep" if n == 1 && all("xml json") => Some(native_drop),
@@ -347,6 +382,13 @@ mod tests {
             ("Subtitle", "rough cut.rustysub"),
             ("Subtitle", "sound.opus"),
             ("Subtitle", "lines.srt"),
+            ("Grid", "sales.PARQUET"),
+            ("Grid", "expenses.XLSB"),
+            ("Crash", "events.json"),
+            ("Wave", "track.flac"),
+            ("Paper", "form.pdf"),
+            ("Diagram", "design.diagram"),
+            ("Print", "addresses.csv"),
         ] {
             let path = dir.path().join(filename);
             fs::write(&path, b"")?;
@@ -364,6 +406,46 @@ mod tests {
         assert!(route("Replay", &[&sound]).is_none());
         let report = Item::open(&dir.path().join("health.xml"))?;
         assert!(route("Migration", &[&report]).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn folder_pairs_and_mixed_inputs_require_compatible_destinations() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let a = tempfile::tempdir_in(root.path())?;
+        let b = tempfile::tempdir_in(root.path())?;
+        let parent = Item::open(root.path())?;
+        let (left, right) = (Item::open(a.path())?, Item::open(b.path())?);
+        let make = |filename: &str| {
+            let path = root.path().join(filename);
+            fs::write(&path, [])?;
+            Item::open(&path)
+        };
+        let (url, txt, mp4, srt, pdf, jpg) = (
+            make("one.url")?,
+            make("two.TXT")?,
+            make("show.mp4")?,
+            make("show.srt")?,
+            make("a.PDF")?,
+            make("b.jpg")?,
+        );
+        for app in ["Commander", "Sync", "Fleet"] {
+            assert_eq!(route(app, &[&left, &right]).unwrap().mode, Mode::Drop);
+        }
+        assert!(route("Fleet", &[&left, &txt]).is_none());
+        assert!(route("Sync", &[&parent, &left]).is_none());
+        assert!(route("Sync", &[&left, &left]).is_none());
+        assert!(route("Commander", &[&parent, &left, &right, &txt]).is_some());
+        assert!(route("Fetch", &[&txt, &url]).is_some());
+        assert!(route("Fetch", &[&url, &pdf]).is_none());
+        assert!(route("Cinema", &[&mp4, &srt]).is_some());
+        assert!(route("Cinema", &[&mp4, &pdf]).is_none());
+        assert!(route("Print", &[&pdf, &jpg]).is_some());
+        assert!(route("Print", &[&pdf, &make("labels.csv")?]).is_none());
+        assert!(route("Paper", &[&pdf, &jpg]).is_none());
+        for app in ["Patch", "Uninstall", "Mirror", "Bluetooth"] {
+            assert!(route(app, &[&txt]).is_none());
+        }
         Ok(())
     }
 
