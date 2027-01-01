@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         foreach (var app in apps.Where(a => a.Version != null || a.Shortcut != null))
         {
             bool active = app.Version != null && app.Shortcut is { Length: 1 } key && RegisterShortcut(app.Name, key[0]);
-            var choose = new ComboBox { Items = { "Off" } };
+            var choose = new ComboBox { Items = { "Off" }, Width = 86 };
             if (app.Version != null)
                 foreach (char letter in ShortcutKeys) choose.Items.Add(letter.ToString());
             choose.SelectedIndex = app.Version != null && app.Shortcut is { Length: 1 } selected
@@ -108,9 +108,13 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(save, $"Apply shortcut for {app.Title}");
             string state = app.Shortcut == null ? "Off" : active ? $"Ctrl+Alt+Shift+{app.Shortcut}"
                 : app.Version == null ? "App not installed. Apply Off to forget." : "Unavailable. Retry or choose another key.";
-            var text = new StackPanel { Children = { Label(app.Title), Caption(state) } };
-            shortcutRows.Children.Add(Row(IconFor(app.Name), text, Line(choose, save)));
+            var text = Stack(RustyUi.Cell(app.Title), Hint(state));
+            text.Spacing = 2;
+            var actions = RustyUi.Toolbar(choose, save);
+            actions.HorizontalAlignment = HorizontalAlignment.Right;
+            shortcutRows.Children.Add(RustyUi.Pair(Row(IconFor(app.Name, 28), text, new Grid()), actions, 440, 1.3));
         }
-        if (shortcutRows.Children.Count == 0) shortcutRows.Children.Add(Note("Install or import a managed app to assign a shortcut."));
+        if (shortcutRows.Children.Count == 0)
+            shortcutRows.Children.Add(RustyUi.Inset(Note("Install or import an app from the Apps page to assign a shortcut.")));
     }
 }

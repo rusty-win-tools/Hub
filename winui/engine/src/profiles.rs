@@ -59,6 +59,47 @@ fn appearance(local: &Portable, app: Product) -> Result<PathBuf> {
     Ok(file)
 }
 
+struct WinUiAppearance {
+    window: PathBuf,
+    separate_theme: Option<PathBuf>,
+}
+
+impl WinUiAppearance {
+    fn for_app(local: &Portable, app: Product) -> Result<Self> {
+        let dir = local
+            .root()
+            .join(PROFILES)
+            .join("Rusty")
+            .join(format!("{}.WinUI", app.name));
+        let window = dir.join("window-appearance.json");
+        // Dock's own appearance selector overrides the shared window theme.
+        let separate_theme = (app.name == "Dock").then(|| dir.join("appearance.txt"));
+        for path in std::iter::once(&window).chain(&separate_theme) {
+            check(local.root(), path)?;
+            check(local.root(), &path.with_added_extension("pending"))?;
+        }
+        Ok(Self {
+            window,
+            separate_theme,
+        })
+    }
+
+    fn save(&self, light: bool, compact: bool, overwrite: bool) -> Result<()> {
+        let theme = if light { "Light" } else { "Dark" };
+        if overwrite || !self.window.try_exists()? {
+            fs::create_dir_all(self.window.parent().context("No managed profile folder")?)?;
+            let data = json!({"theme":theme, "compact":compact});
+            crate::store::save(&self.window, serde_json::to_vec(&data)?)?;
+        }
+        if let Some(path) = &self.separate_theme
+            && (overwrite || !path.try_exists()?)
+        {
+            crate::store::save(path, theme)?;
+        }
+        Ok(())
+    }
+}
+
 impl Profiles {
     pub(super) fn read(local: &Portable) -> Result<Self> {
         let file = local.root().join(CONFIG);
@@ -85,8 +126,8 @@ impl Profiles {
                 file.is_file(),
                 "Reapply or reset managed appearance in Hub settings"
             );
-            // The standalone shell locates appearance and data together under LOCALAPPDATA.
-            // Change only the explicitly opted-in child's environment, never the user's profile.
+            // An existing managed classic app may have just been upgraded to WinUI.
+            WinUiAppearance::for_app(local, app)?.save(self.light, self.compact, false)?;
             launch.env("LOCALAPPDATA", local.root().join(PROFILES));
         }
         Ok(())
@@ -96,12 +137,15 @@ impl Profiles {
         let file = local.root().join(CONFIG);
         check(local.root(), &file)?;
         check(local.root(), &file.with_added_extension("pending"))?;
+        let mut profiles = Vec::new();
         for &app in targets {
             appearance(local, app)?;
+            profiles.push((app, WinUiAppearance::for_app(local, app)?));
         }
-        for &app in targets {
+        for (app, winui) in profiles {
             preferences::appearance(&local.root().join(PROFILES), app, light, compact)
                 .with_context(|| format!("Could not set the appearance of {}", app.title))?;
+            winui.save(light, compact, true)?;
         }
         let next = Self {
             apps: targets.iter().map(|app| app.name.to_owned()).collect(),
@@ -148,6 +192,23 @@ mod tests {
     use std::ffi::OsStr;
 
     #[test]
+    fn dock_uses_its_own_theme_until_the_next_explicit_apply() -> Result<()> {
+        let (_dir, local) = super::super::tests::isolated()?;
+        let app = product(&json!({"name":"Dock"}))?;
+        let profiles = Profiles::save(&local, &[app], true, true)?;
+        let theme = local
+            .root()
+            .join(r"ManagedProfiles\Rusty\Dock.WinUI\appearance.txt");
+        assert_eq!(fs::read_to_string(&theme)?, "Light");
+        fs::write(&theme, "System")?;
+        profiles.prepare(&local, app, &mut Command::new("not-executed"))?;
+        assert_eq!(fs::read_to_string(&theme)?, "System");
+        Profiles::save(&local, &[app], false, false)?;
+        assert_eq!(fs::read_to_string(&theme)?, "Dark");
+        Ok(())
+    }
+
+    #[test]
     fn appearance_requires_managed_copies_and_only_affects_opted_in_launches() -> Result<()> {
         let (_dir, local) = super::super::tests::isolated()?;
         let request = json!({"approved":true,"targets":[{"name":"Recipes","from":null}],"light":true,"compact":false});
@@ -159,8 +220,21 @@ mod tests {
         Profiles::save(&local, &[app], true, false)?;
         let file = appearance(&local, app)?;
         assert_eq!(fs::read(&file)?, [1, 0]);
+        let winui = local
+            .root()
+            .join(r"ManagedProfiles\Rusty\Recipes.WinUI\window-appearance.json");
+        let expected = json!({"theme":"Light","compact":false});
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(&winui)?)?,
+            expected
+        );
+        fs::remove_file(&winui)?;
         let mut launch = Command::new("not-executed");
         Profiles::read(&local)?.prepare(&local, app, &mut launch)?;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(&winui)?)?,
+            expected
+        );
         assert_eq!(
             launch.get_envs().next(),
             Some((

@@ -16,12 +16,16 @@ use windows::Win32::{
     Storage::Packaging::Appx::GetCurrentPackageFullName,
 };
 use windows_sys::Win32::{
-    Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
+    Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    },
     System::{
         SystemInformation::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64},
         Threading::{GetCurrentProcess, IsWow64Process2},
     },
 };
+
+mod bundle;
 
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -45,6 +49,21 @@ impl Portable {
 
     pub fn installed(&self, product: Product) -> Result<Option<Version>> {
         let path = target(self, product);
+        let mut part = self.root().to_owned();
+        for component in path.strip_prefix(self.root())? {
+            part.push(component);
+            match fs::symlink_metadata(&part) {
+                Ok(meta) => {
+                    use std::os::windows::fs::MetadataExt;
+                    ensure!(
+                        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+                        "The managed copy includes a link or junction"
+                    );
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            }
+        }
         if !path.is_file() {
             return Ok(None);
         }
@@ -148,6 +167,10 @@ pub fn native_arch() -> &'static str {
 }
 
 fn validate_pe(file: &mut File, arch: &str) -> Result<()> {
+    validate_binary(file, arch, false)
+}
+
+fn validate_binary(file: &mut File, arch: &str, dll: bool) -> Result<()> {
     ensure!(
         (70..=MAX_BYTES).contains(&file.metadata()?.len()),
         "Invalid file size"
@@ -160,8 +183,8 @@ fn validate_pe(file: &mut File, arch: &str) -> Result<()> {
     let mut pe = [0; 24];
     file.read_exact(&mut pe)?;
     ensure!(
-        &pe[..4] == b"PE\0\0" && pe[23] & 0x20 == 0,
-        "Not a Windows application"
+        &pe[..4] == b"PE\0\0" && (pe[23] & 0x20 != 0) == dll,
+        "Unexpected Windows binary type"
     );
     let machine = u16::from_le_bytes([pe[4], pe[5]]);
     let expected = if arch == "arm64" {
@@ -196,6 +219,14 @@ fn query<'a>(data: &'a [u8], key: &str) -> Result<&'a [u16]> {
 }
 
 fn inspect(path: &Path, product: Product) -> Result<Version> {
+    let (version, winui) = identity(path, product)?;
+    if winui {
+        bundle::check_installed(path, product, version)?;
+    }
+    Ok(version)
+}
+
+fn identity(path: &Path, product: Product) -> Result<(Version, bool)> {
     validate_pe(&mut File::open(path)?, native_arch())?;
     let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     let n = unsafe { GetFileVersionInfoSizeW(wide.as_ptr(), null_mut()) };
@@ -222,7 +253,21 @@ fn inspect(path: &Path, product: Product) -> Result<Version> {
         "Expected a {} executable",
         product.name
     );
-    version(&get("ProductVersion")?)
+    let v = version(&get("ProductVersion")?)?;
+    let original = get("OriginalFilename")?;
+    let winui = original.eq_ignore_ascii_case(&format!("{}.dll", product.name));
+    if winui {
+        ensure!(
+            get("FileVersion")? == format!("{v}.0"),
+            "Inconsistent WinUI version"
+        );
+    } else {
+        ensure!(
+            original.eq_ignore_ascii_case(&format!("{}.exe", product.name)),
+            "Unexpected application launcher"
+        );
+    }
+    Ok((v, winui))
 }
 
 #[derive(Deserialize)]
@@ -289,33 +334,90 @@ fn select(product: Product, arch: &str, r: Release) -> Result<Package> {
             .context("Expected a version tag")?,
     )?;
     ensure!(r.tag_name == format!("v{v}"), "Unexpected version tag");
-    let name = format!("{}-windows-{arch}.exe", product.name);
     let assets = match r.assets {
         Assets::Rest(list) | Assets::Graph { nodes: list } => list,
     };
-    let asset = assets
+    let name = asset_names(product, arch)
         .into_iter()
-        .find(|a| a.name == name)
-        .context("Native EXE is not available yet")?;
-    ensure!(
-        (70..=MAX_BYTES).contains(&asset.size),
-        "Invalid download size"
-    );
+        .find(|name| assets.iter().any(|asset| asset.name == *name))
+        .context("No release for this Windows architecture")?;
+    let mut matches = assets.into_iter().filter(|asset| asset.name == name);
+    let asset = matches.next().context("Release is missing")?;
+    ensure!(matches.next().is_none(), "Duplicate release asset");
     let digest = asset
         .digest
         .as_deref()
         .and_then(|d| d.strip_prefix("sha256:"))
         .context("No release digest")?;
+    Package::new(v, name, asset.size, digest)
+}
+
+// A WinUI launcher is unusable without the rest of its ZIP.
+pub fn asset_names(product: Product, arch: &str) -> [String; 2] {
+    ["zip", "exe"].map(|ext| format!("{}-windows-{arch}.{ext}", product.name))
+}
+
+pub fn checksum(contents: &str, name: &str) -> Result<Option<String>> {
+    ensure!(contents.len() <= 65536, "Oversized checksum manifest");
+    let mut matches = contents
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter_map(|line| {
+            let (digest, asset) = line.split_once("  ").or_else(|| line.split_once(" *"))?;
+            (asset == name).then_some(digest)
+        });
+    let Some(value) = matches.next() else {
+        return Ok(None);
+    };
     ensure!(
-        digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
-        "Invalid release digest"
+        matches.next().is_none() && valid_digest(value),
+        "Invalid or duplicate release checksum"
     );
-    Ok(Package {
-        version: v,
-        name,
-        digest: digest.to_ascii_lowercase(),
-        size: asset.size,
-    })
+    Ok(Some(value.to_ascii_lowercase()))
+}
+
+fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl Package {
+    pub fn new(version: Version, name: String, size: u64, digest: &str) -> Result<Self> {
+        ensure!((70..=MAX_BYTES).contains(&size), "Invalid download size");
+        ensure!(valid_digest(digest), "Invalid release digest");
+        Ok(Self {
+            version,
+            name,
+            size,
+            digest: digest.to_ascii_lowercase(),
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn install_with(
+        &self,
+        local: &Portable,
+        product: Product,
+        from: Option<Version>,
+        download: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<Version> {
+        ensure!(
+            asset_names(product, native_arch()).contains(&self.name),
+            "Wrong app or architecture"
+        );
+        ensure!(
+            local.installed(product)? == from,
+            "Managed copy changed after review"
+        );
+        let stage = tempfile::Builder::new()
+            .prefix("download-")
+            .tempdir_in(local.root())?;
+        let path = stage.path().join(self.name());
+        download(&path)?;
+        bundle::install(local, product, from, &path, Some(self))
+    }
 }
 
 fn github() -> Command {
@@ -328,8 +430,7 @@ fn github() -> Command {
     c
 }
 
-const NEED_CLI: &str =
-    "Install GitHub CLI (gh) and sign in with repository access, or import a local EXE";
+const NEED_CLI: &str = "Install GitHub CLI (gh) and sign in with repository access, or import a local ZIP or legacy EXE";
 
 pub fn target(local: &Portable, p: Product) -> PathBuf {
     local
@@ -340,15 +441,17 @@ pub fn target(local: &Portable, p: Product) -> PathBuf {
         .join(format!("{}.exe", p.name))
 }
 
-fn validate_download(path: &Path, pkg: &Package) -> Result<()> {
-    let file = File::open(path)?;
-    ensure!(file.metadata()?.len() == pkg.size, "Incomplete download");
+fn file_digest(file: &mut File) -> Result<String> {
+    file.rewind()?;
     let mut sha = Sha256::new();
-    io::copy(&mut file.take(MAX_BYTES + 1), &mut sha)?;
-    ensure!(
-        format!("{:x}", sha.finalize()) == pkg.digest,
-        "Release checksum mismatch"
-    );
+    let count = io::copy(&mut file.take(MAX_BYTES + 1), &mut sha)?;
+    ensure!(count <= MAX_BYTES, "File too large");
+    file.rewind()?;
+    Ok(format!("{:x}", sha.finalize()))
+}
+
+fn validate_download(file: &mut File, digest: &str) -> Result<()> {
+    ensure!(file_digest(file)? == digest, "Release checksum mismatch");
     Ok(())
 }
 
@@ -358,15 +461,17 @@ pub enum Source {
 }
 
 pub fn install(local: &Portable, product: Product, source: Source) -> Result<Version> {
-    let dest = target(local, product);
-    let parent = dest.parent().context("No app directory")?;
-    fs::create_dir_all(parent)?;
-    let staging = tempfile::Builder::new()
-        .prefix("install-")
-        .tempdir_in(parent)?;
-    let candidate = staging.path().join(format!("{}.exe", product.name));
-    let expected = match source {
-        Source::Github(pkg) => {
+    install_reviewed(local, product, local.installed(product)?, source)
+}
+
+pub fn install_reviewed(
+    local: &Portable,
+    product: Product,
+    from: Option<Version>,
+    source: Source,
+) -> Result<Version> {
+    match source {
+        Source::Github(pkg) => pkg.install_with(local, product, from, |path| {
             let tag = format!("v{}", pkg.version);
             let repo = format!("github.com/rusty-win-tools/{}", product.name);
             let status = github()
@@ -380,43 +485,21 @@ pub fn install(local: &Portable, product: Product, source: Source) -> Result<Ver
                     &pkg.name,
                     "--dir",
                 ])
-                .arg(staging.path())
+                .arg(path.parent().context("No download directory")?)
                 .output()
                 .context(NEED_CLI)?;
             ensure!(
                 status.status.success(),
                 "Release unavailable. Check gh access or try again."
             );
-            fs::rename(staging.path().join(&pkg.name), &candidate)?;
-            validate_download(&candidate, &pkg)?;
-            pkg.version
-        }
-        Source::Local(path) => {
-            let v = inspect(&path, product)?;
-            let mut file = File::create_new(&candidate)?;
-            io::copy(&mut File::open(path)?.take(MAX_BYTES + 1), &mut file)?;
-            file.sync_all()?;
-            v
-        }
-    };
-    ensure!(
-        inspect(&candidate, product)? == expected,
-        "Product version does not match the selected release"
-    );
-    if dest.try_exists()? {
-        let current =
-            inspect(&dest, product).context("Another file occupies this app's location")?;
-        ensure!(current <= expected, "A newer version is already installed");
+            Ok(())
+        }),
+        Source::Local(path) => bundle::install(local, product, from, &path, None),
     }
-    fs::rename(candidate, &dest)
-        .context("Close the installed app before replacing its executable")?;
-    Ok(expected)
 }
 
 pub fn remove(local: &Portable, product: Product) -> Result<()> {
-    let path = target(local, product);
-    inspect(&path, product)?;
-    fs::remove_file(path).context("Close this app before removing it")
+    bundle::remove(local, product)
 }
 
 pub fn launch(local: &Portable, product: Product, items: &[crate::handoff::Item]) -> Result<()> {
@@ -545,7 +628,12 @@ mod tests {
         install(&first, app, Source::Github(pkg))?;
         assert_eq!(inspect(&original, app)?, expected);
         assert!(inspect(&original, APPS[0]).is_err());
-        install(&second, app, Source::Local(original.clone()))?;
+        if identity(&original, app)?.1 {
+            assert!(install(&second, app, Source::Local(original.clone())).is_err());
+            install(&second, app, Source::Github(single))?;
+        } else {
+            install(&second, app, Source::Local(original.clone()))?;
+        }
         assert_eq!(inspect(&copy, app)?, expected);
         remove(&second, app)?;
         assert!(original.is_file() && !copy.exists());
@@ -568,10 +656,10 @@ mod tests {
         assert!(select(shelf, "x64", serde_json::from_value(release.clone())?).is_err());
         let mut tmp = tempfile::NamedTempFile::new()?;
         tmp.write_all(&bytes)?;
-        validate_download(tmp.path(), &pkg)?;
+        validate_download(tmp.as_file_mut(), &pkg.digest)?;
         tmp.rewind()?;
         tmp.write_all(b"bad")?;
-        assert!(validate_download(tmp.path(), &pkg).is_err());
+        assert!(validate_download(tmp.as_file_mut(), &pkg.digest).is_err());
         for tag in ["v1.2.3-rc1", "1.3.4", "v1.2.3.4", "v1.0.0/other"] {
             let mut v = release.clone();
             v["tag_name"] = tag.into();
@@ -582,6 +670,30 @@ mod tests {
             v[flag] = true.into();
             assert!(select(shelf, "arm64", serde_json::from_value(v)?).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn catalog_prefers_the_complete_native_zip_and_requires_its_own_digest() -> Result<()> {
+        let app = APPS[0];
+        let [zip, exe] = asset_names(app, "arm64");
+        let mut release = serde_json::json!({
+            "tag_name":"v1.5.0","draft":false,"prerelease":false,
+            "assets":{"nodes":[
+                {"name":exe,"size":128,"digest":format!("sha256:{}", "a".repeat(64))},
+                {"name":zip,"size":4096,"digest":format!("sha256:{}", "b".repeat(64))}
+            ]}
+        });
+        let choose =
+            |r: &serde_json::Value| select(app, "arm64", serde_json::from_value(r.clone())?);
+        let package = choose(&release)?;
+        assert_eq!(package.name(), zip);
+        assert_eq!(package.size, 4096);
+        assert_eq!(package.digest, "b".repeat(64));
+        release["assets"]["nodes"][1]["digest"] = serde_json::Value::Null;
+        assert!(choose(&release).is_err());
+        release["assets"]["nodes"].as_array_mut().unwrap().pop();
+        assert_eq!(choose(&release)?.name(), exe);
         Ok(())
     }
 

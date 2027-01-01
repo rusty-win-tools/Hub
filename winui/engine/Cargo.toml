@@ -2,6 +2,7 @@
 name = "rusty-hub-engine"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 publish = false
 
 # Compile the original Hub package and handoff modules in their own crate root.
@@ -18,5 +19,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tempfile = "3"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 windows = { version = "0.61", features = ["Win32_Storage_Packaging_Appx"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
