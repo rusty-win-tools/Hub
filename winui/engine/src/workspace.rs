@@ -56,7 +56,10 @@ pub(super) fn search(query: &str, handoff: bool) -> Vec<&'static str> {
         "Fit"
     } else if has("slow sluggish lagging") && !has("internet wifi network") {
         "Pulse"
-    } else if has("send share transfer") && has("files file device devices pc computer phone") {
+    } else if has("airdrop")
+        || has("send share transfer")
+            && has("files file device devices pc computer phone iphone ipad android mac browser")
+    {
         "Relay"
     } else if has("compare difference diff") && has("folder folders directories files documents") {
         "Delta"
@@ -287,6 +290,9 @@ mod tests {
             ("How do I reduce my PDF size?", "Fit"),
             ("My computer is slow", "Pulse"),
             ("send files to another PC", "Relay"),
+            ("send photos to my iPhone", "Relay"),
+            ("AirDrop alternative", "Relay"),
+            ("share with Android", "Relay"),
             ("test my Wi-Fi", "SpeedTest"),
             ("compare two folders", "Delta"),
             ("file compressor", "FileCompressor"),

@@ -81,7 +81,9 @@ impl Product {
             "Captions" | "Subtitle" => "speech transcription translate srt vtt",
             "Webcam" => "camera effects framing filters",
             "Batch" | "Recipes" => "workflow automate automation rename files",
-            "Relay" => "lan share copy transfer",
+            "Relay" => {
+                "lan wifi wi-fi share copy transfer qr phone browser apple iphone ipad ios android mac linux airdrop photos folders"
+            }
             "Fit" => "reduce size shrink smaller compress pdf photo video attachment email limit",
             "ImageConverter" => "resize shrink compress pictures jpg jpeg png webp photos batch",
             "Delta" => "compare two folders compare files difference diff",
@@ -171,7 +173,11 @@ pub const APPS: &[Product] = &[
         "Compress images, PDFs and videos to a limit",
         "Files"
     ),
-    app!("Relay", "Send files directly between devices", "Files"),
+    app!(
+        "Relay",
+        "Share files with a PC or phone over local Wi-Fi",
+        "Files"
+    ),
     app!("Lock", "Identify apps holding a file open", "System"),
     app!("Lens", "Read screen text, tables and QR codes", "Creative"),
     app!("Mask", "Cover sensitive details in screenshots", "Creative"),

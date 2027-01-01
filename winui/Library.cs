@@ -279,7 +279,7 @@ public sealed partial class MainWindow
         "ImageConverter" => "Choose this to change a picture’s format or dimensions.",
         "Pulse" => "Check what is using the CPU or memory when your PC feels slow.",
         "SpeedTest" => "Compare upload and download speeds, latency and network performance.",
-        "Relay" => "Choose the receiving device and review a transfer before sending files.",
+        "Relay" => "Choose Phone or browser and scan the QR code. Apple devices can share received files via AirDrop where supported. Your PC does not appear in AirDrop.",
         _ => app.Handoff
     };
 
