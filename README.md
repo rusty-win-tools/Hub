@@ -5,13 +5,12 @@
   <a href="https://github.com/rusty-win-tools/Hub/actions/workflows/security.yml"><img src="https://github.com/rusty-win-tools/Hub/actions/workflows/security.yml/badge.svg?branch=main" alt="Repository security"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
-<p align="center"><a href="#windows-downloads">Install Hub</a> &middot; <a href="#find-and-install-apps">Install apps</a> &middot; <a href="#microsoft-store-edition">Microsoft Store</a> &middot; <a href="#work-across-apps">Handoff</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Hub/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
+<p align="center"><a href="#windows-downloads">Install Hub</a> &middot; <a href="#find-and-install-apps">Install apps</a> &middot; <a href="#tools-and-workflows">Tools</a> &middot; <a href="#work-across-apps">Open With</a> &middot; <a href="#microsoft-store-edition">Microsoft Store</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Hub/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
-Find, install and update Rusty apps from one Windows library. Search by name
-or feature, pin the tools you use every day and pass files between them.
-The catalog and its icons are built in. Hub starts offline unless you enable
-automatic updates.
-The library lists 113 companion apps; Hub itself is updated separately.
+Search for a task, drop files to find an app that can open them, or use a
+built-in tool without installing anything. Rusty Hub brings 113 companion
+apps together in one Windows library. The catalog, search and examples work
+offline. Automatic updates are optional.
 
 ## Windows downloads
 
@@ -30,41 +29,157 @@ Both formats contain the WinUI 3 app, its local Rust engine, .NET and the Window
 `Get-FileHash .\Hub-windows-x64.msi -Algorithm SHA256`, replacing the filename with your MSI or ZIP.
 Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win-tools/Hub/releases/latest/download/SHA256SUMS.txt) from the same release.
 
+## Home and Mini Hub
+
+On **Home**, press **Ctrl+F** and try `compare folders`, `reduce PDF size`
+or `test my Wi-Fi`. Use the arrow keys and **Enter** to open a result.
+Choose the information icon beside an app to see details without starting
+an installation. **Show in Discover** lists all matching apps. Use the
+**Back** button or **Alt+Left** to return to your search.
+
+Choose interests to personalize suggestions, or select **Not now**.
+Star an app or choose **Pin task to Home** in Tools to keep it in
+**Favorites** and on Home. Press **Ctrl+K** for the compact **Mini Hub**
+launcher. **Esc** returns to the full window.
+
+Choose **Explore > Customize Home** to show, hide or reorder sections,
+favorites and pinned tasks. **Feature of the day** highlights a different
+app each day. Try **Surprise me**, find **App alternatives** by the name
+of a tool you know, or use **Interactive playground** with sample data.
+In Discover, press **Space** on a result for **Quick Look**, then choose
+**Take a tour**. You can replay the **What's new tour** from Explore.
+
+**Request a feature** and **Community voting** use
+[GitHub Ideas](https://github.com/rusty-win-tools/Hub/discussions/categories/ideas).
+Use a signed-in GitHub CLI to post or vote in Hub, or open Ideas in your
+browser. Hub shows the account and asks before posting or changing a vote.
+
 ## Find and install apps
 
 Both the MSI and ZIP run the standalone edition. To use private releases,
 install [GitHub CLI](https://cli.github.com/) and sign in to GitHub.com with
 access to `rusty-win-tools`. Hub uses the CLI's sign-in and stores no token.
 
-1. In **Apps**, search with **Ctrl+F** or choose a category. Right-click a
-   row to pin it or check its release. **Refresh library** reads local copies;
-   **Rescan all** (**F5**) checks GitHub for every app without installing any.
-2. Select an app and choose **Review install from GitHub**. Check the version,
-   download size, architecture and source, then confirm. Hub prefers the
-   native ZIP and checks the size, SHA-256 digest, product, version and
-   architecture before installing it. Classic releases also support a
-   standalone EXE.
-3. Double-click a managed app or choose **Open**. Use **Check updates** to
-   review newer versions together. Quit affected apps, including tray apps,
-   before updating or removing them. Hub does not downgrade apps.
+1. In **Discover**, search by name, feature or file type, or choose a
+   category. Select an app for details. **Try a sample** is available for
+   supported tasks. **Preview & release notes** checks GitHub and can
+   show Microsoft Store screenshots where available.
+2. Choose **Install** and review the version, size, architecture and source.
+   Before installing, Hub checks the download size, SHA-256 digest, product,
+   version and architecture. **Run once** uses a temporary package instead.
+   Close that app before exiting Hub. Its settings may remain.
+3. Choose **Open** in Discover or **My Apps**. **Refresh library** looks
+   for local copies, including MSI, Store and classic Hub installations.
+   **Check releases** (**F5**) reviews the whole catalog on GitHub without
+   installing anything.
+
+### App bundles
+
+Choose **App bundles** on Home or in Discover. Pick a collection such as
+**Files and backup**, **Home network**, **Meetings and presentations** or
+**Writing and research**. You can also search for a bundle by name on Home.
+
+**Super Bundle** includes every app in Hub's catalog. When a Hub update adds
+apps, reopen Super Bundle to see them. Nothing installs automatically.
+Installed apps, queued downloads and apps that need repair are skipped. Hidden apps start
+unchecked and can be selected individually.
+
+Search within a bundle by app, category or task. **Select shown** and
+**Clear shown** affect only the filtered list. Choose **Check releases**
+to review the selected apps, versions and total download size. Downloads
+start only after **Confirm installation**.
+
+Use the bell to **Follow** a bundle. Hub reports new additions when its
+catalog changes, without installing them. The bundle menu lets you create
+a collection, edit it or share the app list as JSON. Sharing an app list
+does not include installers, files or account information.
+
+To undo a bundle, find it in **Updates > Update history**, choose
+**Undo bundle** and review the list. Only unchanged managed copies added
+by that installation are eligible. Existing apps, later updates and
+personal settings stay in place.
+
+The **More options** menu in an app's details lets you compare it with
+another app, or hide an app or category without uninstalling it. Choose
+**Hidden** in Discover's library filter to show it again.
+
+## My Apps and recovery
+
+**My Apps > App Health Center** checks installed packages, required runtime
+files and portable links. **Verify packages** checks file integrity.
+Unexpected exits observed by Hub may indicate a crash or a cancellation.
+**Usage & cleanup** shows launches from Hub and suggests older, unpinned
+copies that haven't been opened here in 30 days. Select and review what
+to remove. Hub never removes an app just because it appears in this list.
+
+If you already have a portable copy, open **Discover**, select the app and
+choose **Installation & recovery > Link portable copy**. Hub can open a
+linked app without taking over its updates.
 
 For an offline installation, put the original ZIP and `SHA256SUMS.txt` from
-the same release in one folder. Select the app, choose **Import ZIP or legacy
-EXE** and pick the ZIP, not the launcher inside. Only import files you trust:
+the same release in one folder. In **Installation & recovery**, choose
+**Import ZIP or legacy EXE** and pick the ZIP, not the launcher inside.
+Only import files you trust:
 matching checksums and product information do not authenticate a publisher.
 
 Hub keeps each app in `%LOCALAPPDATA%\Rusty\Hub.WinUI\Rusty\apps\<Name>`.
 **Remove** deletes the managed copy and its Hub shortcut, not original
 downloads, profiles, classic Hub copies, Store apps or MSI installations.
 Keep personal files outside the package folder. Hub stops if a managed
-WinUI file is changed or an extra file is present. Update Hub itself from
-its release page.
+WinUI file is changed or an extra file is present. **Repair** keeps the old
+files in a recovery folder before replacing the package. To **Restore** a
+previous version when one is available, close the app and turn off automatic
+updates first.
 
-**Settings > Automatic updates** is off by default. When enabled, Hub checks
-public releases now, at startup and every six hours while open. It installs
-newer versions of managed apps, including imports, without another prompt.
+## Updates and downloads
 
-[Library preview](https://github.com/rusty-win-tools/Hub/blob/main/docs/images/library.png) · [Installation preview](https://github.com/rusty-win-tools/Hub/blob/main/docs/images/install.png) (example versions)
+**Updates > Check updates** (**Ctrl+U**) checks apps managed by Hub.
+**Update all** skips apps already in the queue. To change a scheduled
+download, review the app individually. Cancelling keeps the original plan.
+The **Installation planner** shows the download size, free space and
+estimated space and time. Adjust the example connection speed or choose
+**Schedule for later**. Hub must be running to start a scheduled download.
+If you miss the time, it checks again the next time you open Hub.
+
+During a reviewed installation or update, choose **Pause > Resume next
+launch** to save the transfer and the rest of its batch. See **Scheduled
+& interrupted** to resume or cancel it. Hub checks that the installed copy,
+channel and approved release still match before continuing. If they have
+changed, choose **Review**. Hub reuses saved bytes when the server supports
+it and verifies the complete package before installation.
+
+**Update history** searches the last 500 installation changes on this PC.
+**What's new** loads recent public releases from GitHub. Use **Offline
+packs** to save several Windows packages to a separate folder, then choose
+**Install from a folder** on a PC with the same architecture. Keep the app
+subfolders and checksums together. Only import packs you trust.
+
+**Settings > Updates > Automatic updates** is off by default. When enabled, Hub checks
+public releases now, at startup and every six hours while open. It waits for
+managed apps to close, including tray apps, and installs verified updates
+without another prompt. **Version lock** excludes selected apps from
+automatic updates. Manual updates are still available.
+
+- **Managed app channel** defaults to Stable. Beta includes newer previews.
+  Switching back to Stable does not downgrade installed apps.
+- **Intelligent updates** defers background downloads on metered connections,
+  during presentations and when Windows reports a full-screen game.
+
+### Updating Hub itself
+
+Choose **Updates > Check Hub** for a manual check. To check at startup and
+every six hours, enable **Settings > Updates > Update Hub on exit**. This
+is separate from automatic app updates. Hub uses stable releases only.
+You can cancel a staged update in **Updates** before exiting.
+
+- **Installer:** Hub starts the verified MSI on exit.
+- **Portable:** Keep Hub in its own folder. The setting applies to this
+  copy only. Hub verifies the ZIP and stages the replacement before
+  exiting. Extra files or folders stop the update. If the swap fails, Hub
+  attempts to restore the previous copy. A successful update leaves no
+  backup. You can also extract the latest ZIP into a new folder manually.
+
+If you use the tray, choose **Exit Hub** to apply the update.
 
 ## Microsoft Store edition
 
@@ -82,12 +197,18 @@ installs, replaces or removes other applications.
 
 ## Work across apps
 
-Drop files or folders onto Hub, or use **Handoff** to select up to 64 local
-items. Check the items to open and search the suggested apps. Hub checks
-the whole selection, including file types, folder support and batch limits.
-Installed, compatible apps appear first. Close a running copy before choosing
-**Open**. **Get**, **Update** or **Find** takes you to the app's details;
-return to Handoff after installing.
+Drop files or folders onto Hub, or use **Open With** to add or paste up to
+64 local items. Check the items to open and search the suggested apps. Hub
+checks the whole selection, including file types, folders and batch limits.
+Choose **Open**, **Install & open** or **Update & open**. Review any
+installation before proceeding. Hub keeps your selection.
+
+With an empty list, select **PDF**, **Photo** or **Two folders** to explore
+compatible apps. These examples only show details. With your own files,
+use **Selection options** to copy files or clear the list, **Quick tools**
+to work on them, or **Send to Shelf** to collect them.
+
+### Examples of compatible files
 
 For example, open a set of images in **Canvas** for product shots, a video
 and one caption file in **Cut**, or a folder of invoices in **Recipes**.
@@ -120,18 +241,91 @@ Hub filters by extension. Search for terms such as `WinGet` or `startup events`
 to find the app that matches the report's contents.
 Opening a plan does not install apps or apply settings.
 
-Under **Settings**, assign Ctrl+Alt+Shift plus a letter or digit to an installed
-app. Shortcuts work while Hub is running and are unregistered on exit. If a
-shortcut is already in use, choose a different key. Ctrl+B collapses the
-sidebar. **Managed app appearance** applies a light or dark theme and sidebar
+## Tools and workflows
+
+In **Tools**, make a QR code, convert units, pick a color, check a file's
+SHA-256 checksum, create a ZIP or resize photos. Guided tasks open a companion
+app for PDF compression, network measurements or cleanup. **Estimate download
+time** uses example values, not a live speed test.
+
+For **Photos for email**, try **Preview sample** without choosing a file.
+Adjust the longest side and JPEG quality to see how the image and size change.
+Then choose your own photos and an output folder. Hub saves copies, not
+changes to the originals. You can pack them into a ZIP and open Windows
+Share. Hub never sends a message for you.
+
+Choose **Save workflow** to reuse settings with other files. **Open in apps**
+can offer the same selection to up to six compatible apps. Hub asks before
+opening the files. **Activity** in Tools or My Apps lets you repeat tasks;
+links to output files last only for the current session.
+
+In **Tools > Build workflow**, arrange up to 12 steps. For example,
+resize photos, convert them to JPEG, then create a ZIP. Each built-in
+step passes its output to the next and keeps the originals. An **Open
+in app** step opens the current files. Select **Pause to choose edited
+output files** to continue with files you save in that app.
+
+### Desktop tools
+
+Open **Settings > Desktop** to choose which tools to keep available.
+
+- **Rusty Drop:** Drag files to the right edge target and drop to review
+  suggested actions, or click the target to choose files.
+- **Floating Toolbox:** Choose and arrange up to eight shortcuts above
+  your other windows. Closing the toolbox turns it off.
+- **Smart Clipboard:** Press **Ctrl+Shift+V** in Hub to get actions for
+  copied files, an image, a link, a hex color or text. Hub reads the
+  clipboard only when you ask.
+- **Smart Folders:** Choose separate local input and output folders to
+  resize new images, convert them to JPEG or make a ZIP per file. Rules
+  run while Hub is open. Existing files and subfolders are ignored.
+  Originals and earlier output copies are preserved.
+
+## Spaces and Worksets
+
+Use **Spaces** to group up to 16 apps. Customize a starter collection or
+choose **Create space**. Saving a space does not install or launch anything.
+Launch the space, arrange its windows and choose **Save layout**. Restore
+minimized or maximized windows first. Some apps control their own positions.
+
+Expand **Project Capsule** while editing a space to link local files and
+folders. **Open capsule** lets you review the links, launch available apps
+and restore their layout. It loads the items into **Open With** without
+sending them to any app until you choose a destination.
+
+Use **Worksets** (**Ctrl+Alt+J**) to save a sequence of Hub pages or search
+the offline guide. Attaching inputs to a saved workset stores their local
+paths in plain text, not their contents. Opening a step does not open files.
+
+## Settings and shortcuts
+
+Press **Ctrl+1** through **Ctrl+9** to switch pages, **Ctrl+B** to toggle the
+sidebar and **Ctrl+O** to choose files. In **Settings > Shortcuts**, assign
+Ctrl+Alt+Shift plus a letter or digit to a managed app. Shortcuts work while
+Hub is running and are unregistered on exit.
+
+**Desktop** has optional controls for the Mini Hub shortcut, tray icon,
+sign-in and the **Rusty Tools** File Explorer menu. Turn off sign-in and
+Explorer integration before moving a portable copy.
+
+Under **General**, choose a theme and accent, change interests or turn off
+recent activity. **Managed app appearance** applies a light or dark theme and sidebar
 size on the next launch from Hub. These launches use a separate local profile
 under `Hub.WinUI\ManagedProfiles`. **Reset profiles** switches back to the
 usual data folders without deleting either profile. Bar, Pulse and Hub have
 separate controls.
 
-Hub stores pins in `pins.json` and launch shortcuts in `library.json` under
-`%LOCALAPPDATA%\Rusty\Hub.WinUI`.
-File handoff paths and GitHub release details stay in memory.
+**Backup** exports your managed app list, favorites, shortcuts, custom
+bundles, Home layout, toolbox buttons, spaces, workflows and appearance
+to JSON. Review the setup before restoring it. Personal files, capsule and
+workset paths, Smart Folders, history, portable links, desktop integration,
+update settings and queued downloads are not transferred. Missing apps
+require a separate review.
+
+Hub stores workspace preferences and optional recent activity in `workspace.json`,
+pins in `pins.json` and launch shortcuts in `library.json` under
+`%LOCALAPPDATA%\Rusty\Hub.WinUI`. Turning off activity clears recent tasks,
+launch counts, launch dates and exit reports, not update history or files.
 
 ## WinUI 3 and local builds
 
@@ -167,6 +361,10 @@ The `ui` crate ships in this repository. No adjacent checkout is required.
 temporary library, set `RUSTY_HUB_LEGACY` to a classic `<Name>.exe` and
 `RUSTY_HUB_ZIP` to a newer native ZIP for that app, with its checksums beside
 it. Run `cargo test --locked --manifest-path .\winui\engine\Cargo.toml upgrade_and_remove_offline -- --ignored`.
+To exercise portable replacement without changing a running Hub, set
+`RUSTY_HUB_PORTABLE_ZIP` to the absolute path of a native Hub ZIP and
+`RUSTY_HUB_PORTABLE_VERSION` to its numeric version. Run
+`cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml verifies_and_replaces_a_full_portable_package -- --ignored`.
 
 With GitHub CLI access to Relay,
 `cargo test --locked install_import_and_remove_in_isolation -- --ignored`

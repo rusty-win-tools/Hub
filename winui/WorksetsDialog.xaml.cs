@@ -58,6 +58,14 @@ public sealed partial class WorksetsDialog : ContentDialog
         try
         {
             saved = await engine.ReadAsync<Workset[]>(new { op = "__worksets" });
+            foreach (var set in saved)
+                for (var i = 0; i < set.Pages.Length; i++)
+                    set.Pages[i] = set.Pages[i] switch
+                    {
+                        "Apps" => "Discover",
+                        "Handoff" => "Open With",
+                        _ => set.Pages[i]
+                    };
             readOnly = false;
         }
         catch (PreviewException error) when (!error.Disconnected)

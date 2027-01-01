@@ -82,10 +82,18 @@ impl Product {
             "Webcam" => "camera effects framing filters",
             "Batch" | "Recipes" => "workflow automate automation rename files",
             "Relay" => "lan share copy transfer",
+            "Fit" => "reduce size shrink smaller compress pdf photo video attachment email limit",
+            "ImageConverter" => "resize shrink compress pictures jpg jpeg png webp photos batch",
+            "Delta" => "compare two folders compare files difference diff",
+            "SpeedTest" => {
+                "speed test wifi wi-fi internet upload download latency lan bandwidth coverage"
+            }
             "Cut" | "Frame" => "subtitle video captions srt vtt",
             "FileCompressor" | "Unpack" => "zip archive compress",
             "Lock" => "file in use locked processes",
-            "Pulse" => "system cpu ram gpu memory disk network monitor",
+            "Pulse" => {
+                "system cpu ram gpu memory disk network monitor slow computer pc performance"
+            }
             "AiAgentSuite" | "AiAvatar" => "ai local model",
             "Tally" | "Ledger" | "Receipts" => "price money cost budget",
             "Commander" => "explorer manager dual pane folders copy move rename search",

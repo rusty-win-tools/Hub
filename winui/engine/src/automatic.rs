@@ -1,4 +1,4 @@
-use super::{installed, releases::Public};
+use super::{installed, releases::Public, transfers::Control};
 use anyhow::{Context, Result, ensure};
 use rusty_hub_engine::{
     catalog::{APPS, Product},
@@ -31,6 +31,7 @@ fn enabled(local: &Portable) -> Result<bool> {
 
 struct Job {
     stop: Arc<AtomicBool>,
+    control: Arc<Control>,
     events: Receiver<Value>,
     task: JoinHandle<Result<()>>,
 }
@@ -53,7 +54,7 @@ impl Drop for Automatic {
 fn scan(
     targets: Vec<(Product, Version)>,
     stop: &AtomicBool,
-    mut update: impl FnMut(Product, Version) -> Result<Version>,
+    mut update: impl FnMut(Product, Version) -> Result<Option<Version>>,
     mut report: impl FnMut(Value) -> Result<()>,
 ) -> Result<()> {
     for (app, from) in targets {
@@ -64,8 +65,8 @@ fn scan(
         let result = update(app, from);
         report(json!({
             "name":app.name, "from":from.to_string(),
-            "updated":result.as_ref().is_ok_and(|version| *version > from),
-            "version":result.as_ref().ok().map(ToString::to_string),
+            "updated":result.as_ref().is_ok_and(Option::is_some),
+            "version":result.as_ref().ok().map(|version| version.unwrap_or(from).to_string()),
             "issue":result.err().map(|e| format!("{e:#}"))
         }))?;
     }
@@ -117,8 +118,22 @@ impl Automatic {
         self.next = Some(started + INTERVAL);
         let mut targets = Vec::new();
         let mut skipped = Vec::new();
+        let profile = super::workspace::preferences(local, &Value::Null)?;
+        let mut locks: std::collections::BTreeSet<String> = profile
+            .get("LockedApps")
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()?
+            .unwrap_or_default();
+        if let Some(plans) = profile["Pending"].as_array() {
+            locks.extend(
+                plans
+                    .iter()
+                    .filter_map(|p| p["Name"].as_str().map(str::to_owned)),
+            );
+        }
+        let beta = profile["BetaUpdates"] == true;
         for &app in APPS {
-            if app.name == "Hub" {
+            if app.name == "Hub" || locks.contains(app.name) {
                 continue;
             }
             match installed(local, app) {
@@ -132,6 +147,8 @@ impl Automatic {
             let local = local.clone();
             let stop = Arc::new(AtomicBool::new(false));
             let signal = stop.clone();
+            let control = Arc::new(Control::default());
+            let progress = control.clone();
             let (tx, events) = channel();
             let task = thread::Builder::new()
                 .name("Hub automatic updates".into())
@@ -147,19 +164,36 @@ impl Automatic {
                                 installed(&local, app)? == Some(from),
                                 "Managed copy changed since the check began"
                             );
-                            let latest = client.update(&local, app, from)?;
+                            progress.reset();
+                            let latest = client.update(&local, app, from, beta, &progress)?;
                             let actual =
                                 installed(&local, app)?.context("The managed copy was removed")?;
                             ensure!(
-                                actual == from.max(latest),
+                                actual == latest.unwrap_or(from),
                                 "Managed copy changed during the check"
                             );
-                            Ok(actual)
+                            Ok(latest)
                         },
-                        |event| Ok(tx.send(event)?),
+                        |mut event| {
+                            if event["updated"] == true {
+                                let app = super::product(&event)?;
+                                let installed = installed(&local, app)?
+                                    .context("The managed app disappeared")?;
+                                if let Some(tag) = super::channels::preview(&local, app, installed)
+                                {
+                                    event["version"] = json!(tag.trim_start_matches('v'));
+                                }
+                            }
+                            Ok(tx.send(event)?)
+                        },
                     )
                 })?;
-            self.job = Some(Job { stop, events, task });
+            self.job = Some(Job {
+                stop,
+                control,
+                events,
+                task,
+            });
         }
         let mut status = self.status(local);
         status["count"] = json!(count);
@@ -169,6 +203,7 @@ impl Automatic {
 
     pub(super) fn poll(&mut self) -> Result<Value> {
         let job = self.job.as_ref().context("No active automatic check")?;
+        let transfer = job.control.status();
         let done = job.task.is_finished();
         let events: Vec<_> = job.events.try_iter().collect();
         let stopped = job.stop.load(Ordering::Relaxed);
@@ -182,12 +217,25 @@ impl Automatic {
                     anyhow::anyhow!("The automatic update worker stopped unexpectedly")
                 })??;
         }
-        Ok(json!({"done":done,"stopped":stopped,"events":events}))
+        Ok(json!({"done":done,"stopped":stopped,"events":events,"transfer":transfer}))
+    }
+
+    pub(super) fn control(&self, action: &str) -> Result<Value> {
+        ensure!(
+            matches!(action, "pause" | "resume"),
+            "Use Stop after current for automatic updates"
+        );
+        self.job
+            .as_ref()
+            .context("No active automatic download")?
+            .control
+            .change(action)
     }
 
     pub(super) fn stop(&self) {
         if let Some(job) = &self.job {
             job.stop.store(true, Ordering::Relaxed);
+            job.control.stop_after_current();
         }
     }
 }
@@ -209,7 +257,7 @@ mod tests {
                     anyhow::bail!("Offer unavailable")
                 }
                 stop.store(true, Ordering::Relaxed);
-                Ok(Version(1, 1, 0))
+                Ok(Some(Version(1, 1, 0)))
             },
             |event| {
                 if event.get("current").is_none() {

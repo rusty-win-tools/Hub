@@ -10,6 +10,16 @@ internal sealed class WindowAppearance(FrameworkElement root, NavigationView nav
 {
     private WindowPreferences preferences = new("System", false);
     private bool changed;
+    internal WindowPreferences Current => preferences;
+    internal event Action<string>? ThemeChanged;
+
+    internal async Task RestoreSetupAsync(WindowPreferences value)
+    {
+        preferences = value;
+        ApplyTheme();
+        nav.IsPaneOpen = !value.Compact;
+        await SaveAsync();
+    }
 
     internal async Task RestoreAsync()
     {
@@ -43,15 +53,18 @@ internal sealed class WindowAppearance(FrameworkElement root, NavigationView nav
                 Text = theme == "System" ? "Use Windows setting" : theme,
                 IsChecked = theme == preferences.Theme
             };
-            item.Click += async (_, _) =>
-            {
-                preferences = preferences with { Theme = theme };
-                ApplyTheme();
-                await SaveAsync();
-            };
+            item.Click += async (_, _) => await SetThemeAsync(theme);
             menu.Items.Add(item);
         }
         menu.ShowAt(anchor);
+    }
+
+    internal Task SetThemeAsync(string theme)
+    {
+        if (preferences.Theme == theme) return Task.CompletedTask;
+        preferences = preferences with { Theme = theme };
+        ApplyTheme();
+        return SaveAsync();
     }
 
     private void ApplyTheme()
@@ -63,6 +76,7 @@ internal sealed class WindowAppearance(FrameworkElement root, NavigationView nav
                 "Dark" => ElementTheme.Dark,
                 _ => ElementTheme.Default
             };
+        ThemeChanged?.Invoke(preferences.Theme);
     }
 
     private async Task SaveAsync()

@@ -6,36 +6,44 @@ namespace RustyPreview;
 
 public sealed partial class MainWindow
 {
-    private readonly ComboBox managedTheme = new() { Header = "App theme", Items = { "Dark", "Light" }, SelectedIndex = 0 };
-    private readonly CheckBox managedCompact = new() { Content = "Compact sidebar", VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly ComboBox managedTheme = new() { Items = { "Dark", "Light" }, SelectedIndex = 0 };
+    private readonly ToggleSwitch managedCompact = new();
+    private readonly StackPanel managedOptions = new() { Spacing = 10 };
     private readonly TextBlock profileState = Hint("");
     private readonly Panel profileActions = RustyUi.Toolbar();
     private HashSet<string> isolatedApps = [];
     private bool loadedProfiles;
+    private bool savedLight, savedCompact;
 
-    private Border ManagedAppearanceCard() => Card(Stack(
-        Heading("Managed app appearance"),
-        Note("Apply one theme and sidebar size on next launch. Bar, Pulse and Hub have their own appearance."),
-        RustyUi.Toolbar(managedTheme, managedCompact),
-        Hint("Apps opened through Hub, including by shortcut and handoff, use separate local data folders after you apply these settings. Reset to use their usual profiles again."),
-        RustyUi.Inset(profileState), profileActions));
+    private StackPanel ManagedAppearanceCard()
+    {
+        managedOptions.Children.Add(SettingsCard(
+            Setting("\uE790", "App theme", "Use one theme for compatible apps opened from Hub.", managedTheme),
+            Setting("\uE700", "Compact sidebar", "Start with a smaller navigation pane.", managedCompact)));
+        managedOptions.Children.Add(Hint("Applying these settings uses separate local profiles. Reset to use your usual app data again. Bar, Pulse and Hub keep their own appearance."));
+        return Stack(Heading("Managed app appearance"), managedOptions, Row(new Grid(), profileState, profileActions));
+    }
 
     private void ShowManagedAppearance(JsonElement profiles, string? issue)
     {
         profileActions.Children.Clear();
+        managedOptions.Visibility = Visibility.Collapsed;
         isolatedApps.Clear();
         if (issue != null) profileState.Text = $"Reset the managed profile selection to open apps: {issue}";
         else
         {
             isolatedApps = profiles.GetProperty("apps").EnumerateArray().Select(a => a.ToString()).ToHashSet();
+            savedLight = profiles.GetProperty("light").GetBoolean();
+            savedCompact = profiles.GetProperty("compact").GetBoolean();
             if (!loadedProfiles)
             {
-                managedTheme.SelectedIndex = profiles.GetProperty("light").GetBoolean() ? 1 : 0;
-                managedCompact.IsChecked = profiles.GetProperty("compact").GetBoolean();
+                managedTheme.SelectedIndex = savedLight ? 1 : 0;
+                managedCompact.IsOn = savedCompact;
                 loadedProfiles = true;
             }
             var supported = apps.Where(a => a.Version != null && a.SupportsTheme).ToArray();
             int active = supported.Count(a => isolatedApps.Contains(a.Name));
+            managedOptions.Visibility = ShowIf(supported.Length > 0);
             profileState.Text = supported.Length > 0
                 ? $"{active} of {supported.Length} compatible managed apps use separate profiles."
                 : "Install a compatible app to set its appearance.";
@@ -43,7 +51,7 @@ public sealed partial class MainWindow
                 profileActions.Children.Add(ActionButton("Apply to apps…", () => ExclusiveAsync(async () =>
                 {
                     bool light = managedTheme.SelectedIndex == 1;
-                    bool compact = managedCompact.IsChecked == true;
+                    bool compact = managedCompact.IsOn;
                     if (!await ConfirmAsync($"Apply to {supported.Length} apps?",
                         $"{(light ? "Light" : "Dark")} theme · {(compact ? "Compact" : "Expanded")} sidebar\n\nClose the apps first. On next launch from Hub, these apps and processes they start will see a separate LOCALAPPDATA folder under Hub.WinUI\\ManagedProfiles. Their usual data won’t be copied, moved or deleted.", "Apply")) return;
                     var targets = supported.Select(a => new { name = a.Name, from = a.Version }).ToArray();
