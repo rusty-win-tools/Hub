@@ -141,6 +141,7 @@ public sealed partial class MainWindow
     private static readonly Version HubVersion = typeof(App).Assembly.GetName().Version ?? new Version(1, 0, 0);
     private bool AutoUpdateThisHub => InstalledHub() ? profile.UpdateHub :
         Environment.ProcessPath is string exe && exe.Equals(profile.PortableUpdatesAt, StringComparison.OrdinalIgnoreCase);
+    private bool CheckThisHub => profile.CheckHub || AutoUpdateThisHub;
 
     private const string PortablePolicy = "Replace this dedicated Hub folder on exit, with no backup after success. " +
         "If other files or folders are present, the update stops.";
@@ -159,6 +160,16 @@ public sealed partial class MainWindow
         var version = Setting("\uE946", $"Rusty Hub {HubVersion.ToString(3)}", installed
             ? "Check the latest stable Windows release." : "Portable edition. " + PortablePolicy,
             ActionButton("Check for updates", () => CheckHubAsync(false)));
+        var checks = Switch(CheckThisHub, async enabled =>
+        {
+            if (busy || hostCheckingClose) throw new InvalidOperationException("Finish the current action before changing Hub checks.");
+            bool previous = profile.CheckHub;
+            profile.CheckHub = enabled;
+            try { await SaveWorkspaceAsync(); }
+            catch { profile.CheckHub = previous; throw; }
+            ScheduleHubCheck();
+        });
+        checks.IsEnabled = !AutoUpdateThisHub;
         var automatic = Switch(AutoUpdateThisHub, async enabled =>
         {
             if (busy || hostCheckingClose) throw new InvalidOperationException("Finish the current action before changing Hub updates.");
@@ -183,9 +194,14 @@ public sealed partial class MainWindow
             }
             ScheduleHubCheck();
             if (!enabled) await CancelHubAsync();
+            BuildDesktopSettings();
         });
-        return SettingsGroup("Hub updates", version, Setting("\uE896", "Update Hub on exit",
-            "Download a verified package in the background and apply it when you exit this copy.", automatic));
+        return SettingsGroup("Hub updates", version,
+            Setting("\uE895", "Check for Hub updates", AutoUpdateThisHub
+                ? "Required while Update Hub on exit is enabled."
+                : "Check GitHub at startup and every six hours while open. Notify only, without downloading.", checks),
+            Setting("\uE896", "Update Hub on exit",
+                "Download a verified package in the background and apply it when you exit this copy.", automatic));
     }
 
     private void StartHubChecks()
@@ -193,7 +209,7 @@ public sealed partial class MainWindow
         hubCheckTimer.Tick += async (_, _) =>
         {
             hubCheckTimer.Stop();
-            if (!AutoUpdateThisHub || hostClosing) return;
+            if (!CheckThisHub || hostClosing) return;
             if (busy || hostCheckingClose || hostDialog || changingAutomatic) { ScheduleHubCheck(); return; }
             if (UpdateDelayReason() != null) { ScheduleHubCheck(deferred: true); return; }
             try { await GuardAsync(() => CheckHubAsync(true)); }
@@ -205,7 +221,7 @@ public sealed partial class MainWindow
     private void ScheduleHubCheck(bool later = false, bool deferred = false)
     {
         hubCheckTimer.Stop();
-        if (!AutoUpdateThisHub || hostClosing) return;
+        if (!CheckThisHub || hostClosing) return;
         hubCheckTimer.Interval = later ? TimeSpan.FromHours(6) : deferred ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(15);
         hubCheckTimer.Start();
     }
@@ -213,7 +229,7 @@ public sealed partial class MainWindow
     private Task CheckHubAsync(bool automatic) => ExclusiveAsync(async () =>
     {
         if (pendingHub != null) { if (!automatic) GoTo(Pages.Updates); return; }
-        if (automatic && !AutoUpdateThisHub) return;
+        if (automatic && !CheckThisHub) return;
         bool portable = !InstalledHub();
         if (!automatic) Notify("Checking the latest public Hub release…");
         var reply = await CallAsync(new { op = "hubRelease", portable });
@@ -222,6 +238,16 @@ public sealed partial class MainWindow
         ShowNews();
         var current = HubVersion.ToString(3);
         bool newer = Version.Parse(info.Version) > Version.Parse(current);
+        if (automatic && !AutoUpdateThisHub)
+        {
+            if (newer && profile.CheckHub && preferences.Notifications && profile.AnnouncedHubVersion != info.Version)
+            {
+                UpdateNotice($"Hub {info.Version} is available. Choose Updates > Check Hub to review it.", InfoBarSeverity.Informational);
+                profile.AnnouncedHubVersion = info.Version;
+                await SaveWorkspaceAsync();
+            }
+            return;
+        }
         if (!automatic)
         {
             HostMessage.IsOpen = false;

@@ -167,9 +167,14 @@ automatic updates. Manual updates are still available.
 
 ### Updating Hub itself
 
-Choose **Updates > Check Hub** for a manual check. To check at startup and
-every six hours, enable **Settings > Updates > Update Hub on exit**. This
-is separate from automatic app updates. Hub uses stable releases only.
+Choose **Updates > Check Hub** for a manual check. Under **Settings > Updates**,
+enable **Check for Hub updates** for a startup check and a check every six
+hours while open. With **Update notifications** on, Hub announces each new
+stable version in the app or tray. This does not download or install a package.
+
+To download and install automatically, enable **Update Hub on exit** instead.
+It includes the same scheduled checks. Both settings are separate from updates
+for managed apps. Hub uses stable releases only.
 You can cancel a staged update in **Updates** before exiting.
 
 - **Installer:** Hub starts the verified MSI on exit.

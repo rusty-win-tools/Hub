@@ -13,7 +13,7 @@ public sealed partial class MainWindow
         ("Beyond Compare, WinMerge", "Delta"), ("Everything, Total Commander", "Commander"),
         ("Excel, Google Sheets", "Grid"), ("Greenshot, Snagit", "Canvas"), ("HandBrake", "Fit"),
         ("HWMonitor, Task Manager", "Pulse"), ("IrfanView, XnConvert", "ImageConverter"),
-        ("LocalSend", "Relay"), ("Notepad, Sticky Notes", "Notes"), ("QuickLook", "Peek"),
+        ("AirDrop, LocalSend", "Relay"), ("Notepad, Sticky Notes", "Notes"), ("QuickLook", "Peek"),
         ("Speedtest by Ookla", "SpeedTest"), ("Typora", "MarkdownEditor"), ("WinZip", "FileCompressor")
     ];
     private readonly HashSet<string> surprised = [];

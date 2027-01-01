@@ -95,6 +95,8 @@ internal sealed class HubProfile
     public WorkspaceState Workspace { get; set; } = new();
     public bool Tray { get; set; }
     public string Launcher { get; set; } = "Off";
+    public bool CheckHub { get; set; }
+    public string? AnnouncedHubVersion { get; set; }
     public bool UpdateHub { get; set; }
     public string? PortableUpdatesAt { get; set; }
     public bool BetaUpdates { get; set; }
