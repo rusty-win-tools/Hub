@@ -148,6 +148,10 @@ fn arguments(mode: Mode, paths: &[PathBuf]) -> Result<HSTRING> {
 }
 
 pub fn launch(app: Product, items: &[Item]) -> Result<()> {
+    launch_process(app, items).map(|_| ())
+}
+
+pub fn launch_process(app: Product, items: &[Item]) -> Result<u32> {
     let id = HSTRING::from(format!("{}!App", family(app)));
     let args = if items.is_empty() {
         HSTRING::new()
@@ -170,9 +174,8 @@ pub fn launch(app: Product, items: &[Item]) -> Result<()> {
         if init.is_ok() {
             CoUninitialize();
         }
-        result?;
+        Ok(result?)
     }
-    Ok(())
 }
 
 #[cfg(test)]

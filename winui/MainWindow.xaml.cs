@@ -13,6 +13,7 @@ namespace RustyPreview;
 
 public sealed partial class MainWindow : Window
 {
+    private const double NarrowWidth = 978;
     private sealed record PreviewPage(NavigationViewItem Item, FrameworkElement Body, Func<Task>? OnShow, UIElement? Actions);
 
     private readonly List<PreviewPage> hostPages = [];
@@ -34,10 +35,8 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleDrag);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "App.ico"));
-        Root.ActualThemeChanged += (_, _) => ThemeCaption();
+        Root.ActualThemeChanged += (_, _) => { ThemeCaption(); ApplyAccent(); ThemeFloatingWindows(); };
         Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => FitHeader());
-        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneVisibleProperty, (_, _) => FitHeader());
-        Navigation.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => FitHeader());
         AppWindow.Closing += HostClosing;
     }
 
@@ -76,16 +75,19 @@ public sealed partial class MainWindow : Window
         AddAccelerator(VirtualKey.J, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, ShowWorksets);
         GoTo(0);
         var inputs = Environment.GetCommandLineArgs().Skip(1).ToArray();
-        if (inputs.Length > 0) OfferInputs(inputs[0] == "--handoff" ? inputs[1..] : inputs);
+        if (inputs.Length > 0 && inputs[0] != "--startup") OfferInputs(inputs[0] == "--handoff" ? inputs[1..] : inputs);
         await GuardAsync(hostAppearance.RestoreAsync);
     }
 
-    internal static bool LocalInputPaths(string[] paths) =>
+    internal static bool StoredInputPaths(string[] paths) =>
         paths.Length is > 0 and <= 64 && paths.All(path =>
-            path.Length >= 3 && System.Text.Encoding.UTF8.GetByteCount(path) <= 4096 &&
+            path is { Length: >= 3 } && System.Text.Encoding.UTF8.GetByteCount(path) <= 4096 &&
             char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' &&
             !path.AsSpan(2).Contains(':') && !path.Any(char.IsControl) &&
-            !path.Split('\\', '/').Contains("..") &&
+            !path.Split('\\', '/').Contains(".."));
+
+    internal static bool LocalInputPaths(string[] paths) =>
+        StoredInputPaths(paths) && paths.All(path =>
             new DriveInfo(path[..3]).DriveType is DriveType.Fixed or DriveType.Removable or DriveType.CDRom or DriveType.Ram);
 
     private async Task<string[]> PickWorksetInputsAsync(bool folder)
@@ -116,6 +118,13 @@ public sealed partial class MainWindow : Window
             Notify("The drop could not be attached to Worksets.", InfoBarSeverity.Warning);
         }
         finally { deferral.Complete(); }
+    }
+
+    internal void ActivateAgain(string[] inputs)
+    {
+        if (hostClosing || inputs is ["--startup"]) return;
+        RevealWindow();
+        if (inputs.Length > 0) OfferInputs(inputs[0] == "--handoff" ? inputs[1..] : inputs);
     }
 
     private void OfferInputs(string[] inputs)
@@ -150,19 +159,7 @@ public sealed partial class MainWindow : Window
             var list = new StackPanel { Spacing = 10 };
             foreach (string path in inputs)
                 list.Children.Add(new TextBlock { Text = path, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
-            var prompt = new ContentDialog
-            {
-                XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Review inputs",
-                Content = new ScrollViewer { Content = list, MaxHeight = 280 },
-                PrimaryButtonText = "Use selection", CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Close
-            };
-            hostDialog = true;
-            try
-            {
-                if (await prompt.ShowAsync() != ContentDialogResult.Primary) return false;
-            }
-            finally { hostDialog = false; }
+            if (!await AskAsync("Review inputs", list, "Use selection")) return false;
             await CallAsync(new { op = "__check_inputs", paths = inputs });
             await receive(inputs);
             return true;
@@ -173,38 +170,29 @@ public sealed partial class MainWindow : Window
     private void HostResized(object sender, SizeChangedEventArgs args)
     {
         if (Navigation == null) return;
-        bool narrow = args.NewSize.Width < 978;
+        bool narrow = args.NewSize.Width < NarrowWidth;
         if (hostNarrow != narrow)
         {
             hostNarrow = narrow;
-            hostAppearance.Fit(narrow);
-            PageArea.Margin = narrow ? new(12, 0, 12, 12) : new(20, 0, 20, 16);
+            if (!miniMode) hostAppearance.Fit(narrow);
+            PageArea.Margin = narrow ? new(16, 10, 8, 12) : new(24, 16, 16, 16);
         }
         FitHeader();
     }
 
-    private void HostActionsResized(object sender, SizeChangedEventArgs args) => FitHeader();
-
     private void FitHeader()
     {
         if (Navigation == null) return;
-        bool expanded = Navigation.IsPaneOpen && Navigation.IsPaneVisible;
+        bool expanded = !miniMode && Navigation.IsPaneOpen;
         BrandArea.Width = expanded ? Navigation.OpenPaneLength : Navigation.CompactPaneLength;
         BrandName.Visibility = BrandChevron.Visibility = ShowIf(expanded);
-        BrandToggle.IsEnabled = Navigation.IsPaneVisible && Navigation.Visibility == Visibility.Visible;
-        PageHeading.Visibility = Navigation.Visibility;
-        ActionViewport.Visibility = Navigation.Visibility;
-        double available = Math.Max(0, Root.ActualWidth - BrandArea.Width);
-        // Keep a draggable heading and leave the system caption buttons unobstructed.
-        bool below = HeaderActions.ActualWidth > 0 && HeaderActions.ActualWidth + 380 > available;
-        Grid.SetRow(ActionViewport, below ? 1 : 0);
-        Grid.SetColumn(ActionViewport, below ? 1 : 2);
-        Grid.SetColumnSpan(ActionViewport, below ? 3 : 1);
-        ActionViewport.Margin = below ? new Thickness(hostNarrow ? 12 : 20, 0, 12, 10) : new Thickness(0, 0, 12, 0);
-        ActionViewport.MaxWidth = Math.Max(0, available - (below ? 32 : 156));
+        BrandToggle.IsEnabled = !miniMode;
     }
 
-    private async void TogglePane() => await hostAppearance.TogglePaneAsync();
+    private async void TogglePane()
+    {
+        if (!miniMode) await hostAppearance.TogglePaneAsync();
+    }
     private void ToggleNavigation(object sender, RoutedEventArgs args) => TogglePane();
 
     private void AddAccelerator(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
@@ -226,7 +214,9 @@ public sealed partial class MainWindow : Window
         var item = new NavigationViewItem { Content = title, Icon = new FontIcon { Glyph = glyph }, Tag = index };
         AutomationProperties.SetName(item, title);
         ToolTipService.SetToolTip(item, index < 9 ? $"{title} (Ctrl+{index + 1})" : title);
-        Navigation.MenuItems.Add(item);
+        if (index == Pages.OpenWith || index == Pages.Updates) Navigation.MenuItems.Add(new NavigationViewItemSeparator());
+        if (index == Pages.Settings) Navigation.FooterMenuItems.Add(item);
+        else Navigation.MenuItems.Add(item);
         content.Visibility = Visibility.Collapsed;
         PageSurface.Children.Add(content);
         hostPages.Add(new(item, content, onShow, commands));
@@ -244,17 +234,23 @@ public sealed partial class MainWindow : Window
     private async void GoTo(int index)
     {
         if (hostClosing || index < 0 || index >= hostPages.Count) return;
+        if (miniMode && index != Pages.Home) SetMini(false);
         var next = hostPages[index];
         if (hostIndex >= 0) hostPages[hostIndex].Body.Visibility = Visibility.Collapsed;
         hostIndex = index;
+        PageArea.MaxWidth = index == Pages.Settings ? 984 : 1360;
         Navigation.SelectedItem = next.Item;
-        PageHeading.Text = (string)next.Item.Content;
-        ToolTipService.SetToolTip(PageHeading, PageHeading.Text);
+        UpdatePageHeading();
         HeaderActions.Content = next.Actions;
-        ActionViewport.ChangeView(0, null, null, true);
         next.Body.Visibility = Visibility.Visible;
         HostMessage.IsOpen = false;
         if (next.OnShow != null) await GuardAsync(next.OnShow);
+    }
+
+    private void UpdatePageHeading()
+    {
+        PageHeading.Text = miniMode ? "Mini Hub" : (string)hostPages[hostIndex].Item.Content;
+        ToolTipService.SetToolTip(PageHeading, PageHeading.Text);
     }
 
     private async void ShowWorksets()
@@ -287,7 +283,7 @@ public sealed partial class MainWindow : Window
         if (hostClosing) return;
         try { await work(); }
         catch (OperationCanceledException) when (hostClosing) { }
-        catch (Exception error) { Notify(error.Message, InfoBarSeverity.Error); }
+        catch (Exception error) { Notify(Friendly(error.Message), InfoBarSeverity.Error); }
     }
 
     private void Notify(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
@@ -298,21 +294,8 @@ public sealed partial class MainWindow : Window
         HostMessage.IsOpen = true;
     }
 
-    private async Task<bool> ConfirmAsync(string title, string detail, string accept)
-    {
-        if (hostDialog || hostClosing) return false;
-        hostDialog = true;
-        try
-        {
-            var prompt = new ContentDialog
-            {
-                XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = title, Content = detail, PrimaryButtonText = accept,
-                CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
-            };
-            return await prompt.ShowAsync() == ContentDialogResult.Primary;
-        }
-        finally { hostDialog = false; }
-    }
+    private Task<bool> ConfirmAsync(string title, string detail, string accept, bool preferCancel = false) =>
+        AskAsync(title, Note(detail), accept, preferCancel: preferCancel);
 
     private async Task<string?> OpenFileAsync(params string[] extensions)
     {
@@ -339,16 +322,41 @@ public sealed partial class MainWindow : Window
         return (await picker.PickSaveFileAsync())?.Path;
     }
 
-    private Button ActionButton(string text, Func<Task> action, bool primary = false)
+    private Button ActionButton(string text, Func<Task> action, bool primary = false, string? glyph = null)
     {
         var button = new Button { Content = text };
         if (primary) button.Style = StyleFor("AccentButtonStyle");
+        if (glyph != null)
+        {
+            button.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 8,
+                Children = { new FontIcon { Glyph = glyph, FontSize = 15 }, Note(text) }
+            };
+            AutomationProperties.SetName(button, text);
+        }
         button.Click += async (_, _) =>
         {
             button.IsEnabled = false;
             try { await GuardAsync(action); }
             finally { button.IsEnabled = true; }
         };
+        return button;
+    }
+
+    private Button SectionAction(string text, Func<Task> action, string? glyph = null)
+    {
+        var button = ActionButton(text, action, glyph: glyph);
+        button.Style = StyleFor("SectionAction");
+        return button;
+    }
+
+    private Button Tile(string name, UIElement content, Func<Task> action)
+    {
+        var button = ActionButton("", action);
+        button.Style = StyleFor("TileButton");
+        button.Content = content;
+        AutomationProperties.SetName(button, name);
         return button;
     }
 
@@ -375,17 +383,20 @@ public sealed partial class MainWindow : Window
         return button;
     }
 
-    internal static Grid Row(FrameworkElement left, FrameworkElement center, FrameworkElement right)
+    internal static Grid Row(FrameworkElement left, FrameworkElement center, FrameworkElement? right = null)
     {
         var row = new Grid { ColumnSpacing = 10 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(center, 1);
-        Grid.SetColumn(right, 2);
         row.Children.Add(left);
         row.Children.Add(center);
-        row.Children.Add(right);
+        if (right != null)
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(right, 2);
+            row.Children.Add(right);
+        }
         return row;
     }
 
@@ -396,9 +407,21 @@ public sealed partial class MainWindow : Window
         if (hostCanClose) return;
         args.Cancel = true;
         if (hostClosing || hostDialog || hostCheckingClose || hostReceivingInputs) return;
+        if (trayVisible)
+        {
+            AppWindow.Hide();
+            return;
+        }
+        await ExitHubAsync();
+    }
+
+    private async Task ExitHubAsync()
+    {
+        if (hostClosing || hostDialog || hostCheckingClose || hostReceivingInputs) return;
         if (CanClosePreviewAsync is { } check)
         {
             hostCheckingClose = true;
+            Root.IsHitTestVisible = false;
             bool canClose = false;
             try
             {
@@ -406,7 +429,11 @@ public sealed partial class MainWindow : Window
                 await Task.Yield();
                 await GuardAsync(async () => { canClose = await check(); });
             }
-            finally { hostCheckingClose = false; }
+            finally
+            {
+                hostCheckingClose = false;
+                if (!canClose) Root.IsHitTestVisible = true;
+            }
             if (!canClose) return;
         }
         hostClosing = true;

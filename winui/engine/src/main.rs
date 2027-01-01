@@ -95,6 +95,9 @@ fn dispatch(engine: &mut app::Engine, request: &Value) -> Result<Value> {
 }
 
 fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--update-portable")) {
+        return app::update_portable();
+    }
     let mut engine: app::Engine = Default::default();
     let mut output = io::BufWriter::new(io::stdout().lock());
     for input in io::stdin().lock().lines() {

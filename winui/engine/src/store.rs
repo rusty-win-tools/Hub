@@ -155,8 +155,16 @@ pub fn guide(source: &str) -> Vec<(String, String)> {
     let mut sections = Vec::new();
     let mut title = String::new();
     let mut content = String::new();
+    let mut code = false;
     for line in source.lines().chain(["## "]) {
-        if let Some(name) = line
+        if line.starts_with("```") {
+            code = !code;
+        } else if code {
+            if !title.is_empty() && title != "Windows downloads" {
+                content.push_str(line);
+                content.push('\n');
+            }
+        } else if let Some(name) = line
             .strip_prefix("## ")
             .or_else(|| line.strip_prefix("### "))
         {
@@ -165,19 +173,60 @@ pub fn guide(source: &str) -> Vec<(String, String)> {
             }
             title = name.to_owned();
             content.clear();
-        } else if title != "Windows downloads"
+        } else if !title.is_empty()
+            && title != "Windows downloads"
             && !line.starts_with("<")
-            && !line.starts_with("```")
             && !line.starts_with("| ---")
         {
-            let clean = line
+            let mut clean = line
                 .replace("**", "")
                 .replace('`', "")
                 .replace("<kbd>", "")
                 .replace("</kbd>", "");
-            content.push_str(clean.trim_matches('|').trim());
-            content.push('\n');
+            while let Some((prefix, link)) = clean.split_once('[')
+                && let Some((label, url)) = link.split_once("](")
+                && let Some((_, rest)) = url.split_once(')')
+            {
+                clean = format!("{prefix}{label}{rest}");
+            }
+            let text = clean.trim_matches('|').trim();
+            let list_item = text.starts_with("- ")
+                || text
+                    .split_once(". ")
+                    .is_some_and(|(number, _)| number.parse::<u32>().is_ok());
+            if !content.is_empty() && !content.ends_with('\n') {
+                content.push(if text.is_empty() || list_item || line.starts_with('|') {
+                    '\n'
+                } else {
+                    ' '
+                });
+            }
+            if text.is_empty() {
+                content.push('\n');
+            } else {
+                content.push_str(text);
+            }
         }
     }
     sections
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guide;
+
+    #[test]
+    fn offline_guide_reflows_prose_but_keeps_steps_and_commands_separate() {
+        let source = "## Tasks\nOpen **Home**\nfor [help](guide.md).\n\n1. Pick\n   an app.\n2. Open it.\n\n### Build\n```powershell\nfirst\nsecond\n```";
+        assert_eq!(
+            guide(source),
+            [
+                (
+                    "Tasks".into(),
+                    "Open Home for help.\n\n1. Pick an app.\n2. Open it.".into()
+                ),
+                ("Build".into(), "first\nsecond".into())
+            ]
+        );
+    }
 }

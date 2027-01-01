@@ -38,17 +38,21 @@ impl Item {
         let meta =
             fs::metadata(&path).with_context(|| format!("Cannot read {}", path.display()))?;
         ensure!(meta.is_file() || meta.is_dir(), "Select a file or folder");
+        Ok(Self::new(path, meta.is_dir()))
+    }
+
+    fn new(path: PathBuf, folder: bool) -> Self {
         let extension = path
             .extension()
             .unwrap_or_default()
             .to_string_lossy()
             .to_ascii_lowercase();
-        Ok(Self {
+        Self {
             path,
             selected: true,
-            folder: meta.is_dir(),
+            folder,
             extension,
-        })
+        }
     }
 
     fn has_extension(&self, extensions: &str) -> bool {
@@ -57,6 +61,20 @@ impl Item {
                 .split_ascii_whitespace()
                 .any(|ext| ext == self.extension)
     }
+}
+
+// Only return app IDs. Synthetic items must never reach the launch selection.
+pub fn sample_targets(names: &[&str]) -> Vec<&'static str> {
+    let items: Vec<_> = names
+        .iter()
+        .map(|name| Item::new(PathBuf::from(name), Path::new(name).extension().is_none()))
+        .collect();
+    let selected: Vec<_> = items.iter().collect();
+    crate::catalog::APPS
+        .iter()
+        .filter(|app| route(app.name, &selected).is_some())
+        .map(|app| app.name)
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

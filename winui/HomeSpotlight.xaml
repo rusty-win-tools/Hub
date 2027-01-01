@@ -1,0 +1,46 @@
+<UserControl
+    x:Class="RustyPreview.HomeSpotlight"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="0,0,8,0" ColumnDefinitions="*,Auto">
+        <Border x:Name="Backdrop" Grid.ColumnSpan="2" Background="{ThemeResource SpotlightBrush}"
+                CornerRadius="16" BorderBrush="{ThemeResource EdgeBrush}" BorderThickness="1" />
+        <StackPanel x:Name="Prompt" Spacing="12" Margin="24,18" VerticalAlignment="Center">
+            <TextBlock x:Name="Question" Text="What would you like to do?" FontWeight="SemiBold" FontSize="25"
+                       Foreground="{ThemeResource InkBrush}" TextWrapping="Wrap" />
+            <Grid>
+                <TextBox x:Name="Query" AutomationProperties.Name="Find an app or task"
+                         PlaceholderText="Search apps, tasks or file types" CornerRadius="10"
+                         FontSize="16" MinHeight="46" Padding="44,9,12,9" VerticalContentAlignment="Center"
+                         ToolTipService.ToolTip="Search Hub (Ctrl+F)" />
+                <FontIcon Glyph="&#xE721;" FontSize="18" Margin="15,0,0,0" HorizontalAlignment="Left"
+                          IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                <Border x:Name="KeyHint" Style="{StaticResource Keycap}" Margin="0,0,12,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <TextBlock Text="Ctrl + F" Style="{StaticResource Caption}" />
+                </Border>
+            </Grid>
+            <StackPanel x:Name="Examples" Orientation="Horizontal" Spacing="4">
+                <TextBlock Text="Try" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,3,0" />
+                <Button Style="{StaticResource SectionAction}" Content="Compress a PDF" Click="TrySearch" />
+                <Button Style="{StaticResource SectionAction}" Content="Compare folders" Click="TrySearch" />
+                <Button Style="{StaticResource SectionAction}" Content="Test my Wi-Fi" Click="TrySearch" />
+            </StackPanel>
+        </StackPanel>
+        <Canvas x:Name="Artwork" Grid.Column="1" Width="248" Height="164" Margin="0,0,20,0" VerticalAlignment="Center">
+            <Ellipse Width="232" Height="144" Canvas.Left="8" Canvas.Top="10" Stroke="{ThemeResource SkyBrush}" Opacity=".25" />
+            <Ellipse Width="170" Height="116" Canvas.Left="39" Canvas.Top="24" Stroke="{ThemeResource PreviewAccent}" Opacity=".4" />
+            <Ellipse Width="92" Height="92" Canvas.Left="78" Canvas.Top="36" Fill="{ThemeResource PreviewTint}" />
+            <Ellipse Width="6" Height="6" Canvas.Left="65" Canvas.Top="16" Fill="{ThemeResource MintBrush}" />
+            <Ellipse Width="5" Height="5" Canvas.Left="228" Canvas.Top="108" Fill="{ThemeResource SkyBrush}" />
+            <Ellipse Width="5" Height="5" Canvas.Left="82" Canvas.Top="130" Fill="{ThemeResource SunBrush}" />
+            <Border Width="68" Height="68" Canvas.Left="90" Canvas.Top="48" CornerRadius="19"
+                    Background="{ThemeResource CanvasBrush}" BorderBrush="{ThemeResource PreviewAccent}" BorderThickness="1">
+                <Path Data="M14,14 H26 V26 H14 Z M38,14 H50 V26 H38 Z M14,38 H26 V50 H14 Z M38,44 H50 M44,38 V50"
+                      Width="64" Height="64" Stroke="{ThemeResource PreviewAccent}" StrokeThickness="4"
+                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+            </Border>
+            <Canvas x:Name="Satellites" Width="248" Height="164" />
+        </Canvas>
+    </Grid>
+</UserControl>

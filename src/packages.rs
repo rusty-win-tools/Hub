@@ -26,11 +26,15 @@ use windows_sys::Win32::{
 };
 
 mod bundle;
+pub use bundle::{external_version, footprint, previous, repair, repair_key, rollback, verify};
 
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone)]
-pub struct Portable(PathBuf);
+pub struct Portable {
+    root: PathBuf,
+    recovery: bool,
+}
 
 impl Portable {
     pub fn detect(local: PathBuf) -> Option<Self> {
@@ -40,11 +44,19 @@ impl Portable {
 
     fn for_status(local: PathBuf, status: WIN32_ERROR) -> Option<Self> {
         // A package or an inconclusive identity check must never enable EXE management.
-        (status == APPMODEL_ERROR_NO_PACKAGE).then_some(Self(local))
+        (status == APPMODEL_ERROR_NO_PACKAGE).then_some(Self {
+            root: local,
+            recovery: false,
+        })
+    }
+
+    pub fn with_recovery(mut self) -> Self {
+        self.recovery = true;
+        self
     }
 
     pub fn root(&self) -> &Path {
-        &self.0
+        &self.root
     }
 
     pub fn installed(&self, product: Product) -> Result<Option<Version>> {
@@ -294,7 +306,7 @@ struct Repository {
 pub struct Releases(HashMap<String, Option<serde_json::Value>>);
 
 impl Releases {
-    fn parse(bytes: &[u8]) -> Result<Self> {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
         let mut repos = HashMap::new();
         for row in serde_json::Deserializer::from_slice(bytes).into_iter::<Repository>() {
             let repo = row.context("Unexpected GitHub catalog response")?;
@@ -396,6 +408,10 @@ impl Package {
         &self.name
     }
 
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
     pub fn install_with(
         &self,
         local: &Portable,
@@ -482,7 +498,7 @@ pub fn install_reviewed(
                     "--repo",
                     &repo,
                     "--pattern",
-                    &pkg.name,
+                    pkg.name(),
                     "--dir",
                 ])
                 .arg(path.parent().context("No download directory")?)

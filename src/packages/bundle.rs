@@ -124,16 +124,39 @@ fn engine(app: Product) -> String {
     }
 }
 
+pub fn external_version(path: &Path, app: Product) -> Result<Version> {
+    regular(path)?;
+    ensure!(
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case(&format!("{}.exe", app.name))),
+        "Choose the matching app launcher"
+    );
+    let (version, winui) = identity(path, app)?;
+    if winui {
+        check_runtime(path, app, version)?;
+    }
+    Ok(version)
+}
+
 pub(super) fn check_installed(
     path: &Path,
     app: Product,
     version: Version,
 ) -> Result<serde_json::Value> {
+    let receipt = path.parent().context("No app folder")?.join(RECEIPT);
+    ensure!(
+        regular(&receipt)?.len() > 0,
+        "Incomplete installation record"
+    );
+    check_runtime(path, app, version)
+}
+
+fn check_runtime(path: &Path, app: Product, version: Version) -> Result<serde_json::Value> {
     let dir = path.parent().context("No app folder")?;
     let name = app.name;
     for file in [
-        RECEIPT,
-        &engine(app),
+        engine(app).as_str(),
         &format!("{name}.dll"),
         &format!("{name}.pri"),
         &format!("{name}.runtimeconfig.json"),
@@ -300,6 +323,23 @@ fn check_contents(dir: &Path, prefix: &str, files: &mut Inventory) -> Result<()>
     Ok(())
 }
 
+fn inventory(root: &Path) -> Result<Inventory> {
+    let receipt = root.join(RECEIPT);
+    ensure!(
+        regular(&receipt)?.len() <= 1024 * 1024,
+        "Invalid installation record"
+    );
+    let files: Inventory = serde_json::from_slice(&fs::read(receipt)?)?;
+    ensure!(
+        (1..=MAX_FILES).contains(&files.len())
+            && files
+                .iter()
+                .all(|(name, digest)| valid_name(name) && super::valid_digest(digest)),
+        "Invalid installation record"
+    );
+    Ok(files)
+}
+
 fn replaceable(exe: &Path, app: Product) -> Result<()> {
     let root = exe.parent().context("No app folder")?;
     File::options()
@@ -308,12 +348,7 @@ fn replaceable(exe: &Path, app: Product) -> Result<()> {
         .open(exe)
         .context("Close the app first")?;
     if identity(exe, app)?.1 {
-        let receipt = root.join(RECEIPT);
-        ensure!(
-            regular(&receipt)?.len() <= 1024 * 1024,
-            "Invalid installation record"
-        );
-        let mut files: Inventory = serde_json::from_slice(&fs::read(receipt)?)?;
+        let mut files = inventory(root)?;
         check_contents(root, "", &mut files)?;
         ensure!(files.is_empty(), "The managed copy is incomplete");
     } else {
@@ -353,6 +388,186 @@ fn replace(stage: tempfile::TempDir, root: &Path, folder: &Path) -> Result<()> {
     Ok(())
 }
 
+fn upgrade(
+    stage: tempfile::TempDir,
+    root: &Path,
+    folder: &Path,
+    saved: &Portable,
+    app: Product,
+) -> Result<()> {
+    let file = target(saved, app);
+    let previous = file.parent().context("Missing rollback folder")?;
+    let retired = stage.path().join("retired");
+    let rotate = saved.installed(app)?.is_some();
+    if rotate {
+        // Keep the old rollback until both moves succeed, including for classic EXEs.
+        verify(saved, app)?;
+        move_new(previous, &retired)?;
+    } else {
+        fs::create_dir_all(previous.parent().context("Missing rollback library")?)?;
+        if previous.try_exists()? {
+            fs::remove_dir(previous).context("Check the previous version folder")?;
+        }
+    }
+    let install = || -> Result<()> {
+        move_new(root, previous).context("Close the app before updating")?;
+        if let Err(error) = move_new(folder, root) {
+            move_new(previous, root)
+                .with_context(|| format!("Previous copy retained at {}", previous.display()))?;
+            return Err(error).context("Could not update the app; the previous copy was restored");
+        }
+        Ok(())
+    };
+    let result = install();
+    if result.is_err() && rotate && move_new(&retired, previous).is_err() {
+        let _ = stage.keep();
+        return result.with_context(|| format!("Older rollback retained at {}", retired.display()));
+    }
+    result
+}
+
+pub fn verify(local: &Portable, app: Product) -> Result<()> {
+    local.installed(app)?.context("No managed copy")?;
+    replaceable(&target(local, app), app)
+}
+
+// Estimate shared runtime bytes without hard-linking writable DLLs across apps.
+type Footprint = (u64, Vec<(String, u64)>);
+
+pub fn footprint(local: &Portable, app: Product) -> Result<Footprint> {
+    local.installed(app)?.context("No managed copy")?;
+    let exe = target(local, app);
+    let root = exe.parent().context("No package folder")?;
+    if !identity(&exe, app)?.1 {
+        return Ok((regular(&exe)?.len(), Vec::new()));
+    }
+    let mut total = 0;
+    let mut runtime = Vec::new();
+    for (name, digest) in inventory(root)? {
+        let path = root.join(&name);
+        if name.contains('/') {
+            for dir in path.ancestors().skip(1).take_while(|p| *p != root) {
+                ensure!(
+                    dir.symlink_metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+                    "Unexpected library link"
+                );
+            }
+        }
+        let size = regular(&path)?.len();
+        total += size;
+        if name.ends_with(".dll")
+            && (name.starts_with("microsoft.")
+                || name.starts_with("system.")
+                || matches!(
+                    name.as_str(),
+                    "coreclr.dll" | "hostfxr.dll" | "hostpolicy.dll" | "clrjit.dll"
+                ))
+        {
+            runtime.push((digest, size));
+        }
+    }
+    Ok((total, runtime))
+}
+
+fn history(local: &Portable) -> Result<Portable> {
+    let dir = local.root().join("rollback");
+    if dir.try_exists()? {
+        ensure!(
+            dir.symlink_metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            "Invalid rollback folder"
+        );
+    }
+    Ok(Portable {
+        root: dir,
+        recovery: false,
+    })
+}
+
+pub fn previous(local: &Portable, app: Product) -> Result<Option<Version>> {
+    history(local)?.installed(app)
+}
+
+pub fn rollback(local: &Portable, app: Product, expected: Version) -> Result<Version> {
+    let saved = history(local)?;
+    ensure!(
+        saved.installed(app)? == Some(expected),
+        "The previous package changed"
+    );
+    verify(&saved, app)?;
+    verify(local, app)?;
+    let stage = tempfile::Builder::new()
+        .prefix("rollback-")
+        .tempdir_in(local.root())?;
+    replace(
+        stage,
+        target(local, app).parent().context("Missing app folder")?,
+        target(&saved, app)
+            .parent()
+            .context("Missing rollback folder")?,
+    )?;
+    Ok(expected)
+}
+
+pub fn repair_key(local: &Portable, app: Product) -> Result<String> {
+    let path = target(local, app);
+    let root = path.parent().context("Missing app folder")?;
+    for dir in root.ancestors().take_while(|dir| *dir != local.root()) {
+        let info = dir.symlink_metadata()?;
+        ensure!(
+            info.is_dir() && info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            "Invalid package folder"
+        );
+    }
+    let files = inventory(root)
+        .context("A valid Hub installation record is required to repair this copy")?;
+    ensure!(
+        files.contains_key(&format!("{}.exe", app.name.to_ascii_lowercase())),
+        "Unexpected installation record"
+    );
+    file_digest(&mut File::open(root.join(RECEIPT))?)
+}
+
+pub fn repair(
+    local: &Portable,
+    app: Product,
+    key: &str,
+    replacement: &Portable,
+) -> Result<std::path::PathBuf> {
+    verify(replacement, app)?;
+    ensure!(
+        repair_key(local, app)? == key,
+        "The damaged package changed. Check it again."
+    );
+    let exe = target(local, app);
+    if exe.try_exists()? {
+        regular(&exe)?;
+        File::options()
+            .write(true)
+            .share_mode(0)
+            .open(&exe)
+            .context("Close the app first")?;
+    }
+    let root = exe.parent().context("Missing app folder")?;
+    // A repair may displace modified or additional files. Never delete this backup.
+    let retained = tempfile::Builder::new()
+        .prefix("recovered-")
+        .tempdir_in(local.root())?
+        .keep();
+    let backup = retained.join(app.name);
+    move_new(root, &backup)?;
+    if let Err(e) = move_new(
+        target(replacement, app)
+            .parent()
+            .context("Missing new package")?,
+        root,
+    ) {
+        move_new(&backup, root)
+            .with_context(|| format!("Previous files retained at {}", backup.display()))?;
+        return Err(e.into());
+    }
+    Ok(backup)
+}
+
 pub(super) fn install(
     local: &Portable,
     app: Product,
@@ -374,7 +589,7 @@ pub(super) fn install(
         .open(path)?;
     if let Some(pkg) = expected {
         ensure!(file.metadata()?.len() == pkg.size, "Incomplete download");
-        validate_download(&mut file, &pkg.digest)?;
+        validate_download(&mut file, pkg.digest())?;
     }
     let zip = path
         .extension()
@@ -440,7 +655,11 @@ pub(super) fn install(
     fs::create_dir_all(root.parent().context("Missing library")?)?;
     if from.is_some() {
         replaceable(&dest, app)?;
-        replace(stage, root, &folder)?;
+        if local.recovery && from.is_some_and(|old| old < version) {
+            upgrade(stage, root, &folder, &history(local)?, app)?;
+        } else {
+            replace(stage, root, &folder)?;
+        }
     } else {
         if root.try_exists()? {
             fs::remove_dir(root).context("The app folder is not empty")?;

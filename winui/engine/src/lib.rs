@@ -10,8 +10,10 @@ pub use store::save;
 mod classic {
     pub mod catalog;
     pub mod handoff;
+    #[path = "store.rs"]
+    pub mod microsoft_store;
     pub mod packages;
     pub mod preferences;
 }
 
-pub use classic::{catalog, handoff, packages, preferences};
+pub use classic::{catalog, handoff, microsoft_store, packages, preferences};

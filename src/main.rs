@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
-mod handoff;
-mod packages;
+pub mod handoff;
+// The WinUI engine also consumes the package API, including recovery and verification.
+pub mod packages;
 mod preferences;
 mod store;
 mod views;

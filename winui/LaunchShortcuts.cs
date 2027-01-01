@@ -31,6 +31,7 @@ public sealed partial class MainWindow
 
     private nint ShortcutMessage(nint window, uint message, nuint parameter, nint data, nuint id, nuint state)
     {
+        if (DesktopMessage(message, parameter, data)) return 0;
         if (message != HotKeyMessage || !activeShortcuts.TryGetValue((int)parameter, out string? name))
             return DefSubclassProc(window, message, parameter, data);
         DispatcherQueue.TryEnqueue(async () =>
@@ -43,18 +44,21 @@ public sealed partial class MainWindow
 
     private static int ShortcutId(char key) => 0x4800 + key;
 
+    private bool EnsureShortcutHandler()
+    {
+        if (shortcutProcedure != null) return true;
+        ShortcutProcedure handler = ShortcutMessage;
+        if (!SetWindowSubclass(Hwnd, handler, ShortcutSubclass, 0)) return false;
+        shortcutProcedure = handler;
+        return true;
+    }
+
     private bool RegisterShortcut(string name, char key)
     {
         if (!ShortcutKeys.Contains(key)) return false;
         int id = ShortcutId(key);
         if (activeShortcuts.TryGetValue(id, out string? owner)) return owner == name;
-        if (shortcutProcedure == null)
-        {
-            ShortcutProcedure handler = ShortcutMessage;
-            if (!SetWindowSubclass(Hwnd, handler, ShortcutSubclass, 0)) return false;
-            shortcutProcedure = handler;
-        }
-        if (!RegisterHotKey(Hwnd, id, ControlAltShiftNoRepeat, key)) return false;
+        if (!EnsureShortcutHandler() || !RegisterHotKey(Hwnd, id, ControlAltShiftNoRepeat, key)) return false;
         activeShortcuts[id] = name;
         return true;
     }
@@ -86,6 +90,47 @@ public sealed partial class MainWindow
         await ReadLibraryAsync();
     }
 
+    private static Grid KeyboardGuide()
+    {
+        static Grid Shortcut(string description, string keys)
+        {
+            var chord = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var part in keys.Split(' '))
+            {
+                if (part == "/") { chord.Children.Add(Hint("/")); continue; }
+                var key = Note(part);
+                key.FontSize = 12;
+                key.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                key.HorizontalAlignment = HorizontalAlignment.Center;
+                chord.Children.Add(new Border { Style = StyleFor("Keycap"), Child = key });
+            }
+            var text = Note(description);
+            text.VerticalAlignment = VerticalAlignment.Center;
+            var row = Row(new Grid(), text, chord);
+            row.ColumnSpacing = 6;
+            AutomationProperties.SetName(row, $"{description}: {keys.Replace(" ", " + ").Replace("+ / +", "or")}");
+            return row;
+        }
+        return RustyUi.Pair(
+            SettingsGroup("Navigation",
+                Shortcut("Switch pages", "Ctrl 1–9"),
+                Shortcut("Focus search", "Ctrl F"),
+                Shortcut("Open Mini Hub", "Ctrl K"),
+                Shortcut("Toggle sidebar", "Ctrl B"),
+                Shortcut("Worksets and guide", "Ctrl Alt J"),
+                Shortcut("Move forward or back", "Tab / Shift Tab")),
+            SettingsGroup("Actions",
+                Shortcut("Open selected Home result", "Enter"),
+                Shortcut("Open selected app in Discover", "Ctrl Enter"),
+                Shortcut("Quick Look in Discover", "Space"),
+                Shortcut("Smart Clipboard", "Ctrl Shift V"),
+                Shortcut("Choose files", "Ctrl O"),
+                Shortcut("Check managed apps for updates", "Ctrl U"),
+                Shortcut("Review a full catalog check", "F5"),
+                Shortcut("Go back from app details", "Alt Left"),
+                Shortcut("Leave Mini Hub, clear Home search or go back", "Esc")), 800);
+    }
+
     private void RefreshShortcuts()
     {
         foreach (var (id, name) in activeShortcuts.ToArray())
@@ -94,6 +139,7 @@ public sealed partial class MainWindow
                 ReleaseShortcut(id);
 
         shortcutRows.Children.Clear();
+        var rows = new List<UIElement>();
         foreach (var app in apps.Where(a => a.Version != null || a.Shortcut != null))
         {
             bool active = app.Version != null && app.Shortcut is { Length: 1 } key && RegisterShortcut(app.Name, key[0]);
@@ -112,9 +158,13 @@ public sealed partial class MainWindow
             text.Spacing = 2;
             var actions = RustyUi.Toolbar(choose, save);
             actions.HorizontalAlignment = HorizontalAlignment.Right;
-            shortcutRows.Children.Add(RustyUi.Pair(Row(IconFor(app.Name, 28), text, new Grid()), actions, 440, 1.3));
+            rows.Add(Row(IconFor(app.Name, 28), text, actions));
         }
-        if (shortcutRows.Children.Count == 0)
-            shortcutRows.Children.Add(RustyUi.Inset(Note("Install or import an app from the Apps page to assign a shortcut.")));
+        if (rows.Count == 0)
+            rows.Add(Setting("\uE765", "Launch an app from anywhere", "Install or import an app to give it a shortcut.",
+                Jump("Discover apps", () => GoTo(Pages.Discover))));
+        else shortcutRows.Children.Add(Hint("Press Ctrl+Alt+Shift and the chosen key while Hub is running. Only managed apps can have launch shortcuts."));
+        shortcutRows.Children.Insert(0, Heading("App shortcuts"));
+        shortcutRows.Children.Add(SettingsCard(rows.ToArray()));
     }
 }

@@ -5,16 +5,16 @@
     Title="Rusty Hub">
     <Grid x:Name="Root" RowDefinitions="Auto,*" Background="{ThemeResource CanvasBrush}"
           Loaded="HostLoaded" SizeChanged="HostResized">
-        <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
-            <Border x:Name="BrandArea" Grid.RowSpan="2" Width="224" Background="{ThemeResource PanelBrush}"
-                    BorderBrush="{ThemeResource EdgeBrush}" BorderThickness="0,0,1,0">
-                <Button x:Name="BrandToggle" Height="44" Margin="5,7" Padding="6,0" VerticalAlignment="Top"
+        <Grid ColumnDefinitions="Auto,*" Background="{ThemeResource PanelBrush}"
+              BorderBrush="{ThemeResource EdgeBrush}" BorderThickness="0,0,0,1">
+            <Border x:Name="BrandArea" Width="224">
+                <Button x:Name="BrandToggle" Height="34" Margin="5,3" Padding="8,0"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                         Style="{StaticResource SubtleButtonStyle}" Click="ToggleNavigation"
                         AutomationProperties.Name="Toggle Hub navigation" ToolTipService.ToolTip="Toggle navigation (Ctrl+B)">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                        <Image Source="ms-appx:///Logo.png" Width="30" Height="30" AutomationProperties.AccessibilityView="Raw" />
-                        <TextBlock x:Name="BrandName" Grid.Column="1" Text="Hub" FontSize="18" FontWeight="SemiBold"
+                        <Image Source="ms-appx:///Logo.png" Width="24" Height="24" AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock x:Name="BrandName" Grid.Column="1" Text="Rusty Hub" FontSize="14" FontWeight="SemiBold"
                                    VerticalAlignment="Center" Margin="10,0,6,0" TextTrimming="CharacterEllipsis"
                                    Foreground="{ThemeResource InkBrush}" />
                         <FontIcon x:Name="BrandChevron" Grid.Column="2" Glyph="&#xE76B;" FontSize="14"
@@ -22,17 +22,7 @@
                     </Grid>
                 </Button>
             </Border>
-            <Grid Grid.Column="1" x:Name="TitleDrag" MinHeight="58" Background="Transparent">
-                <TextBlock x:Name="PageHeading" FontSize="23" FontWeight="SemiBold" Margin="20,0,12,0"
-                           Foreground="{ThemeResource InkBrush}" AutomationProperties.HeadingLevel="Level1"
-                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-            </Grid>
-            <ScrollViewer x:Name="ActionViewport" Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center"
-                          HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
-                <ContentControl x:Name="HeaderActions" SizeChanged="HostActionsResized" VerticalAlignment="Center" />
-            </ScrollViewer>
-            <Grid Grid.Column="3" Width="144" />
+            <Grid Grid.Column="1" x:Name="TitleDrag" Background="Transparent" />
         </Grid>
         <NavigationView x:Name="Navigation" Grid.Row="1" PaneDisplayMode="Left" IsPaneOpen="True"
                         IsTitleBarAutoPaddingEnabled="False" OpenPaneLength="224" CompactPaneLength="56"
@@ -51,11 +41,33 @@
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE790;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
-            <Grid x:Name="PageArea" RowDefinitions="Auto,Auto,*" Margin="20,0,20,16">
-                <InfoBar x:Name="HostMessage" IsOpen="False" IsClosable="True" Margin="0,0,0,12" />
-                <InfoBar Grid.Row="1" x:Name="HostInputs" IsOpen="False" IsClosable="True" Margin="0,0,0,12" />
-                <Grid Grid.Row="2" x:Name="PageSurface" />
+            <Grid x:Name="PageArea" RowDefinitions="Auto,Auto,Auto,Auto,*" Margin="24,16,16,16">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" Margin="0,0,8,16" MinHeight="36">
+                    <TextBlock x:Name="PageHeading" FontSize="26" FontWeight="SemiBold"
+                               Foreground="{ThemeResource InkBrush}" AutomationProperties.HeadingLevel="Level1"
+                               VerticalAlignment="Center" />
+                    <ContentControl x:Name="HeaderActions" Grid.Column="1" VerticalAlignment="Center"
+                                    HorizontalAlignment="Right" HorizontalContentAlignment="Stretch" />
+                </Grid>
+                <InfoBar Grid.Row="1" x:Name="HostMessage" IsOpen="False" IsClosable="True" Margin="0,0,0,12"
+                         Visibility="{x:Bind HostMessage.IsOpen, Mode=OneWay}" />
+                <InfoBar Grid.Row="2" x:Name="HostInputs" IsOpen="False" IsClosable="True" Margin="0,0,0,12"
+                         Visibility="{x:Bind HostInputs.IsOpen, Mode=OneWay}" />
+                <ContentControl Grid.Row="3" x:Name="TransferBar" HorizontalContentAlignment="Stretch"
+                                Visibility="Collapsed" Margin="0,0,0,12" />
+                <Grid Grid.Row="4" x:Name="PageSurface" />
             </Grid>
         </NavigationView>
+        <Grid x:Name="DropGuide" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False">
+            <Border Background="{ThemeResource CanvasBrush}" Opacity=".92" />
+            <Border Margin="18" BorderBrush="{ThemeResource PreviewAccent}" BorderThickness="2" CornerRadius="16">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+                    <FontIcon Glyph="&#xE8B7;" FontSize="44" Foreground="{ThemeResource PreviewAccent}" />
+                    <TextBlock Text="Drop to find compatible apps" Style="{StaticResource SectionTitle}" FontSize="24" />
+                    <TextBlock Text="Review your selection before opening it." HorizontalAlignment="Center"
+                               Foreground="{ThemeResource MutedBrush}" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

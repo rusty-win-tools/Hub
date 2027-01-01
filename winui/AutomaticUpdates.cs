@@ -11,6 +11,7 @@ public sealed partial class MainWindow
     private readonly ToggleSwitch automaticSwitch = new() { IsEnabled = false };
     private readonly List<(TextBlock Status, Button Stop)> automaticBars = [];
     private readonly TextBlock automaticSchedule = Hint("Reading update settings…");
+    private readonly Grid scheduleRow = new();
     private readonly TextBlock lastAutomatic = Hint("");
     private readonly StackPanel automaticResults = new() { Spacing = 8 };
     private readonly Expander automaticReport = new()
@@ -29,11 +30,11 @@ public sealed partial class MainWindow
         stop.Visibility = Visibility.Collapsed;
         automaticBars.Add((status, stop));
         var settings = IconButton("\uE713", "Automatic update settings");
-        settings.Click += (_, _) => GoTo(3);
+        settings.Click += (_, _) => { settingsTabs.SelectedItem = updatesTab; GoTo(Pages.Settings); };
         return Row(new FontIcon { Glyph = "\uE895", FontSize = 15 }, status, RustyUi.Toolbar(stop, settings));
     }
 
-    private void BuildSettings()
+    private StackPanel AutomaticSettings()
     {
         AutomationProperties.SetName(automaticSwitch, "Automatically update apps managed by Hub");
         automaticSwitch.Toggled += async (_, _) =>
@@ -46,17 +47,16 @@ public sealed partial class MainWindow
             await GuardAsync(() => StartAutomaticAsync(false));
         };
         automaticReport.Content = automaticResults;
-        var card = Stack(
-            Row(new FontIcon { Glyph = "\uE895" }, Heading("Automatic updates"), automaticSwitch),
-            Note("Check GitHub now, at startup and every six hours while Hub is open. Only newer public releases replace managed apps, including imported copies."),
-            Hint("Keep apps closed during updates. Hub checks SHA-256, size, architecture, product and version. Original packages, classic Hub, MSI and Store installations stay separate."),
-            RustyUi.Inset(automaticSchedule), automaticCommands, lastAutomatic);
-        var shortcuts = Stack(Heading("Launch shortcuts"),
-            Hint("Press Ctrl+Alt+Shift and the chosen letter or digit while Hub is open. Shortcuts only open managed copies and are released on exit."),
-            shortcutRows);
-        var settings = Stack(RustyUi.Pair(Card(card), ManagedAppearanceCard(), 815, 1.04), automaticReport, Card(shortcuts));
-        settings.Spacing = 12;
-        AddPage("Settings", "\uE713", new ScrollViewer { Content = settings });
+        var settings = SettingsGroup("Managed apps",
+            Setting("\uE895", "Automatic updates", "Check GitHub at startup and every six hours. Install verified updates when managed apps close.", automaticSwitch),
+            notificationSettings);
+        automaticSchedule.VerticalAlignment = VerticalAlignment.Center;
+        automaticCommands.HorizontalAlignment = HorizontalAlignment.Right;
+        scheduleRow.Children.Add(Row(new Grid(), automaticSchedule, automaticCommands));
+        settings.Children.Add(scheduleRow);
+        lastAutomatic.Visibility = Visibility.Collapsed;
+        settings.Children.Add(lastAutomatic);
+        return settings;
     }
 
     private void SetSwitch(bool enabled)
@@ -69,6 +69,7 @@ public sealed partial class MainWindow
     private void ShowAutomatic(string status)
     {
         automaticSchedule.Text = status;
+        scheduleRow.Visibility = ShowIf(status != "Automatic updates: off");
         foreach (var (line, stop) in automaticBars)
         {
             line.Text = status;
@@ -153,7 +154,13 @@ public sealed partial class MainWindow
     private async Task StartAutomaticAsync(bool now)
     {
         if (!automaticEnabled || automaticRunning) return;
-        if (busy || hostDialog || changingAutomatic || updates.Count > 0)
+        if (!now && UpdateDelayReason() is string reason)
+        {
+            ShowAutomatic($"Automatic updates waiting: {reason}. Checking again in 5 minutes.");
+            ArmTimer(300000);
+            return;
+        }
+        if (busy || hostCheckingClose || hostDialog || changingAutomatic || updates.Count > 0)
         {
             ShowAutomatic(updates.Count > 0 ? "Automatic check waiting: apply or dismiss the manual review on Updates."
                 : "Automatic check waiting for the current action to finish.");
@@ -175,7 +182,7 @@ public sealed partial class MainWindow
                 int total = size.GetInt32(), checkedApps = 0, updated = 0, failed = 0;
                 automaticResults.Children.Clear();
                 automaticReport.Visibility = Visibility.Collapsed;
-                void Outcome(JsonElement row)
+                async Task OutcomeAsync(JsonElement row)
                 {
                     var name = row.GetProperty("name").ToString();
                     var error = row.GetProperty("issue").GetString();
@@ -190,6 +197,7 @@ public sealed partial class MainWindow
                         updated++;
                         listings.Remove(name);
                         state = "Updated";
+                        await LogInstallAsync("Auto-updated", FindApp(name), row.GetProperty("version").GetString());
                     }
                     else state = "Up to date";
                     if (automaticResults.Children.Count == 0)
@@ -198,11 +206,14 @@ public sealed partial class MainWindow
                         automaticReport.Visibility = Visibility.Visible;
                     }
                     var title = apps.FirstOrDefault(a => a.Name == name)?.Title ?? name;
+                    if (state != "Up to date")
+                        ReportDownload(FindApp(name), error == null ? $"Automatically updated {title}" : Friendly(error),
+                            error == null ? null : "install");
                     automaticResults.Children.Add(VersionRow(name, title, state,
-                        row.TryGetProperty("from", out var from) ? from.GetString() : null,
+                        row.TryGetProperty("from", out var from) ? FindApp(name).DisplayVersion ?? from.GetString() : null,
                         row.TryGetProperty("version", out var version) ? version.GetString() : null, issue: error));
                 }
-                foreach (var row in start.GetProperty("skipped").EnumerateArray()) Outcome(row);
+                foreach (var row in start.GetProperty("skipped").EnumerateArray()) await OutcomeAsync(row);
                 bool stopped = false;
                 if (start.GetProperty("running").GetBoolean())
                 {
@@ -214,10 +225,13 @@ public sealed partial class MainWindow
                         {
                             if (row.TryGetProperty("current", out var current))
                             {
+                                StartProgress(current.ToString(), null);
                                 if (!automaticStopping) ShowAutomatic($"Automatic updates: {current}   ·   {checkedApps + 1} of {total}");
                             }
-                            else { Outcome(row); checkedApps++; }
+                            else { EndProgress(); await OutcomeAsync(row); checkedApps++; }
                         }
+                        if (!poll.GetProperty("done").GetBoolean() && (transferClock.IsRunning || currentPhase == "Paused"))
+                            RenderTransfer(poll.GetProperty("transfer"));
                         if (!poll.GetProperty("done").GetBoolean()) continue;
                         stopped = poll.GetProperty("stopped").GetBoolean();
                         break;
@@ -226,17 +240,20 @@ public sealed partial class MainWindow
                 string result = total == 0 && failed == 0 ? "No managed apps to update." :
                     $"{checkedApps} of {total} checked   ·   {updated} updated   ·   {failed} skipped" + (stopped ? "   ·   Stopped" : "");
                 lastAutomatic.Text = $"{DateTimeOffset.Now:g}   ·   {result}";
+                lastAutomatic.Visibility = Visibility.Visible;
                 if (updated > 0 || failed > 0)
-                    Notify($"Automatic updates: {result}. See Settings for details.", failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
+                    UpdateNotice($"Automatic updates: {result}. See Settings for details.", failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
                 await ReadLibraryAsync();
             }
             catch (PreviewException error)
             {
                 lastAutomatic.Text = $"Automatic check failed: {error.Message}";
+                lastAutomatic.Visibility = Visibility.Visible;
                 throw;
             }
             finally
             {
+                EndProgress();
                 automaticRunning = false;
                 ScheduleAutomatic(await CallAsync(new { op = "automaticStatus" }));
             }
@@ -246,6 +263,8 @@ public sealed partial class MainWindow
     partial void OnPreviewClosed()
     {
         updateTimer.Stop();
+        StopWorkspaceFeatures();
+        CloseDesktop();
         ReleaseShortcuts();
     }
 }

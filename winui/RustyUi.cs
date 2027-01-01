@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Documents;
 using Windows.Foundation;
 
@@ -13,9 +15,44 @@ internal static class RustyUi
 
     internal static Panel Toolbar(params UIElement[] items)
     {
-        var panel = new ActionStrip();
+        var panel = new ActionStrip { VerticalAlignment = VerticalAlignment.Center };
         foreach (var item in items) panel.Children.Add(item);
         return panel;
+    }
+
+    internal static Grid Mark(string glyph, string style = "ActionGlyph", int size = 40)
+    {
+        var icon = new FontIcon { Glyph = glyph, Style = Resource(style), FontSize = size * .48 };
+        var well = new Border { CornerRadius = new(size * .30), Opacity = .14 };
+        well.SetBinding(Border.BackgroundProperty, new Binding { Source = icon, Path = new PropertyPath("Foreground") });
+        return new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, Children = { well, icon } };
+    }
+
+    internal static Grid Section(string title, FrameworkElement? action = null)
+    {
+        var heading = new TextBlock { Text = title, Style = Resource("SectionTitle"), FontSize = 18 };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        var grid = new Grid { ColumnSpacing = Gap, Children = { heading } };
+        if (action != null)
+        {
+            grid.ColumnDefinitions.Add(new());
+            grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            Grid.SetColumn(action, 1);
+            grid.Children.Add(action);
+        }
+        return grid;
+    }
+
+    internal static Grid SearchField(TextBox box)
+    {
+        box.Padding = new(36, 5, 10, 5);
+        var icon = new FontIcon
+        {
+            Glyph = "\uE721", FontSize = 15, Margin = new(12, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false
+        };
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        return new Grid { Children = { box, icon }, VerticalAlignment = VerticalAlignment.Center };
     }
 
     internal static Grid Pair(FrameworkElement left, FrameworkElement right,
@@ -48,6 +85,7 @@ internal static class RustyUi
         {
             int count = tiles.Length;
             int columns = Math.Clamp((int)((width + Gap) / (minWidth + Gap)), 1, Math.Min(count, maxColumns));
+            if (count == 4 && columns == 3) columns = 2;
             if (columns == grid.ColumnDefinitions.Count) return;
             grid.ColumnDefinitions.Clear();
             grid.RowDefinitions.Clear();
@@ -93,6 +131,8 @@ internal static class RustyUi
 
     internal static Border Inset(UIElement content) => new() { Style = Resource("Inset"), Child = content };
 
+    internal static Border Feature(UIElement content) => new() { Style = Resource("FeatureCard"), Child = content };
+
     internal static Border Metric(string label, string value, string? hint = null)
     {
         var number = Cell(value);
@@ -111,13 +151,12 @@ internal static class RustyUi
         Padding = new Thickness(9, 3, 9, 3), CornerRadius = new CornerRadius(12)
     };
 
-    internal static Border Empty(string glyph, string title, string description)
+    internal static Border Empty(string glyph, string title, string description, FrameworkElement? action = null)
     {
-        var icon = new FontIcon { Glyph = glyph, FontSize = 20, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var icon = Mark(glyph, "SkyGlyph", 44);
         var message = new StackPanel
         {
-            Spacing = 4,
+            Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 new TextBlock { Text = title, Style = Resource("SectionTitle"), TextWrapping = TextWrapping.Wrap },
@@ -129,6 +168,25 @@ internal static class RustyUi
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         Grid.SetColumn(message, 1);
+        if (action != null)
+        {
+            row.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            row.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            action.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(action, 2);
+            row.Children.Add(action);
+            row.SizeChanged += (_, args) =>
+            {
+                bool stack = args.NewSize.Width < 450;
+                if (stack == (Grid.GetRow(action) == 1)) return;
+                Grid.SetColumnSpan(message, stack ? 2 : 1);
+                Grid.SetRow(action, stack ? 1 : 0);
+                Grid.SetColumn(action, stack ? 1 : 2);
+                Grid.SetColumnSpan(action, stack ? 2 : 1);
+                row.RowSpacing = stack ? Gap : 0;
+            };
+        }
         return new Border { Style = Resource("Card"), Child = row, VerticalAlignment = VerticalAlignment.Top };
     }
 }
@@ -148,22 +206,44 @@ internal sealed partial class ActionStrip : Panel
     private Size Layout(Size bounds, bool arrange)
     {
         double x = 0, y = 0, rowHeight = 0, width = 0;
-        foreach (var child in Children)
+        int start = 0;
+        void ArrangeRow(int end)
         {
-            if (child.Visibility == Visibility.Collapsed) continue;
-            if (!arrange) child.Measure(bounds);
-            var size = child.DesiredSize;
-            if (x > 0 && x + size.Width > bounds.Width)
+            double left = 0;
+            for (int i = start; i < end; i++)
             {
+                var child = Children[i];
+                if (child.Visibility == Visibility.Collapsed)
+                {
+                    child.Arrange(default);
+                    continue;
+                }
+                var size = child.DesiredSize;
+                child.Arrange(new Rect(left, y + (rowHeight - size.Height) / 2, size.Width, size.Height));
+                left += size.Width + Gap;
+            }
+        }
+        for (int i = 0; i < Children.Count; i++)
+        {
+            var child = Children[i];
+            // A collapsed child still needs a measure pass so showing it invalidates the strip.
+            if (!arrange) child.Measure(bounds);
+            if (child.Visibility == Visibility.Collapsed) continue;
+            var size = child.DesiredSize;
+            // WinUI rounds the arranged width to physical pixels at fractional DPI.
+            if (x > 0 && x + size.Width > bounds.Width + (arrange ? 1 : 0))
+            {
+                if (arrange) ArrangeRow(i);
+                start = i;
                 x = 0;
                 y += rowHeight + Gap;
                 rowHeight = 0;
             }
-            if (arrange) child.Arrange(new Rect(x, y, size.Width, size.Height));
             rowHeight = Math.Max(rowHeight, size.Height);
             width = Math.Max(width, x + size.Width);
             x += size.Width + Gap;
         }
+        if (arrange) ArrangeRow(Children.Count);
         return new Size(width, y + rowHeight);
     }
 }
