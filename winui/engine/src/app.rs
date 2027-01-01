@@ -78,26 +78,12 @@ fn product(r: &Value) -> Result<Product> {
 }
 
 fn installed(local: &Portable, app: Product) -> Result<Option<Version>> {
-    // Refuse a redirected managed directory or executable before any file operation.
-    let file = packages::target(local, app);
-    let mut path = local.root().to_owned();
-    for part in file.strip_prefix(local.root())? {
-        path.push(part);
-        match fs::symlink_metadata(&path) {
-            Ok(m) => ensure!(
-                m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-                "The managed copy includes a link or junction"
-            ),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-        }
-    }
     local.installed(app)
 }
 
 fn pins(local: &Portable) -> Result<BTreeSet<String>> {
     match fs::read(local.root().join("pins.json")) {
-        Ok(data) => serde_json::from_slice(&data).context("Cannot read preview pins"),
+        Ok(data) => serde_json::from_slice(&data).context("Cannot read Hub pins"),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
         Err(e) => Err(e.into()),
     }
@@ -189,7 +175,7 @@ impl Engine {
 
     pub fn handle(&mut self, r: &Value) -> Result<Value> {
         let local = Portable::detect(crate::data_dir()?)
-            .context("Managing executable copies requires an unpackaged Hub preview")?;
+            .context("Managing apps requires an unpackaged copy of Hub")?;
         if self.library_lock.is_none() {
             local_item(local.root())?;
             let lock = fs::OpenOptions::new()
@@ -199,7 +185,7 @@ impl Engine {
                 .write(true)
                 .open(local.root().join("library.lock"))?;
             lock.try_lock()
-                .context("Another Hub preview is managing this library")?;
+                .context("Another Hub window is managing this library")?;
             self.library_lock = Some(lock);
         }
         self.run(&local, r)
@@ -288,7 +274,7 @@ impl Engine {
                 let key: Option<char> = serde_json::from_value(r["key"].clone())?;
                 ensure!(
                     key.is_none() || installed(local, app)?.is_some(),
-                    "Choose an installed preview copy"
+                    "Choose an installed Hub copy"
                 );
                 let mut prefs = Preferences::read(local.root())?;
                 prefs.assign(app, key)?;
@@ -393,18 +379,27 @@ impl Engine {
             "import" => {
                 ensure!(r["approved"] == true, "Confirm the import first");
                 let app = product(r)?;
-                current(local, app, r)?;
-                let item = local_item(Path::new(r["path"].as_str().context("Select an EXE")?))?;
+                let from = current(local, app, r)?;
+                let item = local_item(Path::new(
+                    r["path"].as_str().context("Select a ZIP or legacy EXE")?,
+                ))?;
                 ensure!(
                     item.path.is_file()
-                        && item
-                            .path
-                            .extension()
-                            .is_some_and(|e| e.eq_ignore_ascii_case("exe")),
-                    "Choose a trusted local Windows EXE"
+                        && item.path.extension().is_some_and(
+                            |e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("zip")
+                        ),
+                    "Choose a trusted local Windows ZIP or legacy EXE"
                 );
+                if item
+                    .path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+                {
+                    local_item(&item.path.with_file_name("SHA256SUMS.txt"))
+                        .context("Put SHA256SUMS.txt from the same release beside the ZIP")?;
+                }
                 self.reviews.remove(app.name);
-                let v = packages::install(local, app, Source::Local(item.path))?;
+                let v = packages::install_reviewed(local, app, from, Source::Local(item.path))?;
                 Ok(json!(v.to_string()))
             }
             "remove" => {
@@ -514,6 +509,7 @@ mod tests {
         assert!(engine.run(&local, &import).is_err());
         let dest = packages::target(&local, product(&import)?);
         assert!(!dest.exists());
+        fs::create_dir_all(dest.parent().unwrap())?;
         fs::copy(&path, &dest)?;
         assert!(
             engine
@@ -524,6 +520,133 @@ mod tests {
                 .is_err()
         );
         assert_eq!(fs::read(&dest)?, fs::read(path)?);
+        Ok(())
+    }
+
+    #[test]
+    fn local_zip_requires_approval_exact_checksum_and_safe_entries() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let (_dir, local) = isolated()?;
+        let mut engine = Engine::default();
+        let app = APPS[0];
+        let name = &packages::asset_names(app, packages::native_arch())[0];
+        let path = local.root().join(name);
+        let sums = local.root().join("SHA256SUMS.txt");
+        let mut request = json!({"op":"import", "name":app.name, "from":null, "path":path});
+        let mut zip = ZipWriter::new(fs::File::create_new(&path)?);
+        zip.start_file("../outside.txt", SimpleFileOptions::default())?;
+        zip.write_all(b"not a valid release")?;
+        drop(zip.finish()?);
+        assert!(
+            engine
+                .run(&local, &request)
+                .unwrap_err()
+                .to_string()
+                .contains("Confirm")
+        );
+        request["approved"] = true.into();
+        assert!(
+            engine
+                .run(&local, &request)
+                .unwrap_err()
+                .to_string()
+                .contains("SHA256SUMS")
+        );
+        fs::write(&sums, format!("{}  {name}\n", "0".repeat(64)))?;
+        assert!(
+            engine
+                .run(&local, &request)
+                .unwrap_err()
+                .to_string()
+                .contains("checksum")
+        );
+        fs::write(
+            sums,
+            format!("{:x}  {name}\n", Sha256::digest(fs::read(path)?)),
+        )?;
+        assert!(engine.run(&local, &request).is_err());
+        assert!(!packages::target(&local, app).exists());
+        assert!(!local.root().join("outside.txt").exists());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "set RUSTY_HUB_LEGACY and RUSTY_HUB_ZIP to a classic EXE and newer native WinUI ZIP of the same app"]
+    fn upgrade_and_remove_offline_in_an_isolated_library() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let (_dir, local) = isolated()?;
+        let legacy = PathBuf::from(std::env::var_os("RUSTY_HUB_LEGACY").context("Missing EXE")?);
+        let zip = PathBuf::from(std::env::var_os("RUSTY_HUB_ZIP").context("Missing ZIP")?);
+        let app = *APPS
+            .iter()
+            .find(|app| legacy.file_stem().is_some_and(|name| name == app.name))
+            .context("Unknown app")?;
+        let mut engine = Engine::default();
+        let mut import =
+            json!({"op":"import","approved":true,"name":app.name,"from":null,"path":legacy});
+        let old = engine.run(&local, &import)?;
+        let exe = packages::target(&local, app);
+        let dir = exe.parent().unwrap();
+        let original = fs::read(&legacy)?;
+        let mut archive = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        archive.start_file(format!("{}.exe", app.name), SimpleFileOptions::default())?;
+        archive.write_all(&original)?;
+        archive.start_file("README.md", SimpleFileOptions::default())?;
+        archive.write_all(b"classic release")?;
+        let bytes = archive.finish()?.into_inner();
+        let previous = installed(&local, app)?.unwrap();
+        let [name, _] = packages::asset_names(app, packages::native_arch());
+        let classic = packages::Package::new(
+            previous,
+            name,
+            bytes.len() as u64,
+            &format!("{:x}", Sha256::digest(&bytes)),
+        )?;
+        classic.install_with(&local, app, Some(previous), |path| {
+            Ok(fs::write(path, &bytes)?)
+        })?;
+        assert_eq!(fs::read(&exe)?, original);
+        assert_eq!(fs::read_dir(dir)?.count(), 1);
+
+        import["path"] = json!(zip);
+        import["from"] = old.clone();
+        let extra = dir.join("notes.txt");
+        fs::write(&extra, "retain")?;
+        assert!(engine.run(&local, &import).is_err());
+        assert_eq!(fs::read_to_string(&extra)?, "retain");
+        assert_eq!(fs::read(&exe)?, original);
+        fs::remove_file(&extra)?;
+        let version = engine.run(&local, &import)?;
+        assert_ne!(version, old);
+        assert_eq!(installed(&local, app)?.unwrap().to_string(), version);
+        assert!(dir.join("coreclr.dll").is_file());
+        let icon = dir.join(r"docs\images\icon.svg");
+        let saved = fs::read(&icon)?;
+        import["from"] = version.clone();
+        import["path"] = json!(exe);
+        assert!(engine.run(&local, &import).is_err());
+        import["path"] = json!(legacy);
+        assert!(engine.run(&local, &import).is_err());
+        let remove = json!({"op":"remove","approved":true,"name":app.name,"from":version});
+        fs::write(&extra, "retain")?;
+        assert!(engine.run(&local, &remove).is_err());
+        assert_eq!(fs::read_to_string(&extra)?, "retain");
+        fs::remove_file(extra)?;
+        let mut edited = saved.clone();
+        edited[0] ^= 1;
+        fs::write(&icon, &edited)?;
+        assert!(engine.run(&local, &remove).is_err());
+        assert_eq!(fs::read(&icon)?, edited);
+        fs::write(icon, saved)?;
+        engine.run(&local, &remove)?;
+        assert!(!dir.exists());
+        assert!(legacy.is_file() && zip.is_file());
         Ok(())
     }
 

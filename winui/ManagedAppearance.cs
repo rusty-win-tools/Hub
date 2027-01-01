@@ -8,18 +8,17 @@ public sealed partial class MainWindow
 {
     private readonly ComboBox managedTheme = new() { Header = "App theme", Items = { "Dark", "Light" }, SelectedIndex = 0 };
     private readonly CheckBox managedCompact = new() { Content = "Compact sidebar", VerticalAlignment = VerticalAlignment.Bottom };
-    private readonly TextBlock profileState = Note("");
-    private readonly StackPanel profileActions = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly TextBlock profileState = Hint("");
+    private readonly Panel profileActions = RustyUi.Toolbar();
     private HashSet<string> isolatedApps = [];
     private bool loadedProfiles;
 
-    private Border ManagedAppearanceCard() => Card(new StackPanel { Spacing = 10, Children =
-    {
-        Heading("Appearance for managed apps"),
+    private Border ManagedAppearanceCard() => Card(Stack(
+        Heading("Managed app appearance"),
         Note("Apply one theme and sidebar size on next launch. Bar, Pulse and Hub have their own appearance."),
-        Note("To protect your existing data, opted-in apps use a separate local app data folder when opened through this preview, including by shortcut and handoff. Reset to use their usual profiles again."),
-        Line(managedTheme, managedCompact), profileState, profileActions
-    } });
+        RustyUi.Toolbar(managedTheme, managedCompact),
+        Hint("Apps opened through Hub, including by shortcut and handoff, use separate local data folders after you apply these settings. Reset to use their usual profiles again."),
+        RustyUi.Inset(profileState), profileActions));
 
     private void ShowManagedAppearance(JsonElement profiles, string? issue)
     {
@@ -38,7 +37,7 @@ public sealed partial class MainWindow
             var supported = apps.Where(a => a.Version != null && a.SupportsTheme).ToArray();
             int active = supported.Count(a => isolatedApps.Contains(a.Name));
             profileState.Text = supported.Length > 0
-                ? $"{active} of {supported.Length} compatible managed apps use separate preview profiles."
+                ? $"{active} of {supported.Length} compatible managed apps use separate profiles."
                 : "Install a compatible app to set its appearance.";
             if (supported.Length > 0)
                 profileActions.Children.Add(ActionButton("Apply to apps…", () => ExclusiveAsync(async () =>
@@ -50,14 +49,14 @@ public sealed partial class MainWindow
                     var targets = supported.Select(a => new { name = a.Name, from = a.Version }).ToArray();
                     var count = await CallAsync(new { op = "managedAppearance", targets, light, compact, approved = true });
                     await ReadLibraryAsync();
-                    Notify($"Appearance saved for {count} apps. Reopen from this Hub preview to use it.", InfoBarSeverity.Success);
+                    Notify($"Appearance saved for {count} apps. Reopen from Hub to use it.", InfoBarSeverity.Success);
                 })));
         }
         if (issue != null || isolatedApps.Count > 0)
             profileActions.Children.Add(ActionButton("Reset profiles…", () => ExclusiveAsync(async () =>
             {
                 if (!await ConfirmAsync("Use the usual app profiles again?",
-                    "On the next launch, apps will use their original local app data folders. Files in the separate preview profiles remain on this PC.", "Reset")) return;
+                    "On the next launch, apps will use their original local app data folders. Files in the separate Hub profiles remain on this PC.", "Reset")) return;
                 await CallAsync(new { op = "managedAppearance", reset = true, approved = true });
                 loadedProfiles = false;
                 await ReadLibraryAsync();

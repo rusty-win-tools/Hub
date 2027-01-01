@@ -194,7 +194,7 @@ impl Hub {
                     Change::Install(_,Source::Local(path)) => {
                         let path=path.display().to_string();
                         ui.add(Label::new(&path).truncate()).on_hover_text(&path);
-                        ui.label("Only import files you trust. Hub checks the app and architecture, not the publisher. This replaces any copy in Hub.");
+                        ui.label("Import a trusted ZIP with SHA256SUMS.txt beside it, or a standalone legacy EXE. Hub checks the app and architecture, not the publisher. This replaces only the managed copy.");
                     }
                     Change::Remove(_) => {
                         ui.label("Only the app installed by Hub and its launch shortcut will be removed. Your files and preferences stay on this PC.");
@@ -775,9 +775,9 @@ impl Hub {
                     {
                         self.check(&ctx, i, false);
                     }
-                    if ui.button("Import EXE").clicked()
+                    if ui.button("Import ZIP or EXE").clicked()
                         && let Some(file) = rfd::FileDialog::new()
-                            .add_filter("Windows app", &["exe"])
+                            .add_filter("Windows app", &["zip", "exe"])
                             .pick_file()
                     {
                         self.pending = Some(Change::Install(i, Source::Local(file)));

@@ -1,10 +1,16 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Hub: Manage the Rusty Windows applications in one place"></p>
 <h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Hub</h1>
+<p align="center">
+  <a href="https://github.com/rusty-win-tools/Hub/actions/workflows/windows.yml"><img src="https://github.com/rusty-win-tools/Hub/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows CI and release"></a>
+  <a href="https://github.com/rusty-win-tools/Hub/actions/workflows/security.yml"><img src="https://github.com/rusty-win-tools/Hub/actions/workflows/security.yml/badge.svg?branch=main" alt="Repository security"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 <p align="center"><a href="#windows-downloads">Install Hub</a> &middot; <a href="#find-and-install-apps">Install apps</a> &middot; <a href="#microsoft-store-edition">Microsoft Store</a> &middot; <a href="#work-across-apps">Handoff</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Hub/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Find, install and update Rusty apps from one Windows library. Search by name
 or feature, pin the tools you use every day and pass files between them.
-The catalog and its icons are built in. Hub starts without contacting GitHub.
+The catalog and its icons are built in. Hub starts offline unless you enable
+automatic updates.
 The library lists 113 companion apps; Hub itself is updated separately.
 
 ## Windows downloads
@@ -17,12 +23,12 @@ Choose the download that matches **Settings > System > About > System type**. No
 | Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Hub/releases/latest/download/Hub-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Hub/releases/latest/download/Hub-windows-arm64.zip) |
 
 - **Installer:** Close the app before updating. Run the MSI, then open **Rusty Hub** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
-- **Portable:** Extract the ZIP to a folder and run `Hub.exe`. No setup is required.
+- **Portable:** Extract the **entire ZIP** into a new folder and run `Hub.exe`. Keep `rusty-hub-engine.exe`, the runtime, resources and subfolders together.
 
-The [latest release](https://github.com/rusty-win-tools/Hub/releases/latest) includes standalone executables and checksums.
-To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
-`Get-FileHash .\Hub-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
-Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
+Both formats contain the WinUI 3 app, its local Rust engine, .NET and the Windows App SDK.
+`Hub.exe` alone is not a portable copy. To check the download in PowerShell, run
+`Get-FileHash .\Hub-windows-x64.msi -Algorithm SHA256`, replacing the filename with your MSI or ZIP.
+Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win-tools/Hub/releases/latest/download/SHA256SUMS.txt) from the same release.
 
 ## Find and install apps
 
@@ -30,31 +36,33 @@ Both the MSI and ZIP run the standalone edition. To use private releases,
 install [GitHub CLI](https://cli.github.com/) and sign in to GitHub.com with
 access to `rusty-win-tools`. Hub uses the CLI's sign-in and stores no token.
 
-1. In **Apps**, choose **Rescan all** or press **F5**. Hub refreshes its
-   local copies and checks the latest stable GitHub release for every app,
-   even those not installed or hidden by a filter. This does not download
-   any apps. You can also skip the scan and select **Install** in an app's
-   details to look up just that app.
-2. Search with **Ctrl+F** or choose a category. The neutral chip is the
-   category. **Pinned**, **Installed** and **Update available** are separate
-   labels. Right-click a row to pin it or check that release again.
-3. Choose **Install** or **Update** on a row. Review the icon, version,
-   download size, Windows architecture and source. Confirm to download the
-   native EXE. Hub checks the size, SHA-256 digest, Windows product name,
-   version and architecture before putting it in your library.
-4. Double-click an installed app or choose **Open**. **Updates** puts newer
-   versions first. Close the target app before updating or removing it.
-   Hub does not downgrade apps or change the originals of imported files.
+1. In **Apps**, search with **Ctrl+F** or choose a category. Right-click a
+   row to pin it or check its release. **Refresh library** reads local copies;
+   **Rescan all** (**F5**) checks GitHub for every app without installing any.
+2. Select an app and choose **Review install from GitHub**. Check the version,
+   download size, architecture and source, then confirm. Hub prefers the
+   native ZIP and checks the size, SHA-256 digest, product, version and
+   architecture before installing it. Classic releases also support a
+   standalone EXE.
+3. Double-click a managed app or choose **Open**. Use **Check updates** to
+   review newer versions together. Quit affected apps, including tray apps,
+   before updating or removing them. Hub does not downgrade apps.
 
-**Unavailable** means Hub could not find a usable release for your account
-and processor. Check the details, sign-in and repository access, then retry.
-An unpublished or unavailable app does not prevent installing other apps.
-**Import EXE** accepts a trusted local copy offline. Product and version
-checks do not authenticate a local file's publisher.
+For an offline installation, put the original ZIP and `SHA256SUMS.txt` from
+the same release in one folder. Select the app, choose **Import ZIP or legacy
+EXE** and pick the ZIP, not the launcher inside. Only import files you trust:
+matching checksums and product information do not authenticate a publisher.
 
-Hub manages `%LOCALAPPDATA%\Rusty\apps\<Name>\<Name>.exe`. **Remove**
-deletes that executable and its Hub shortcut, not app data, Store packages
-or separately installed MSI copies. Update Hub itself from its release page.
+Hub keeps each app in `%LOCALAPPDATA%\Rusty\Hub.WinUI\Rusty\apps\<Name>`.
+**Remove** deletes the managed copy and its Hub shortcut, not original
+downloads, profiles, classic Hub copies, Store apps or MSI installations.
+Keep personal files outside the package folder. Hub stops if a managed
+WinUI file is changed or an extra file is present. Update Hub itself from
+its release page.
+
+**Settings > Automatic updates** is off by default. When enabled, Hub checks
+public releases now, at startup and every six hours while open. It installs
+newer versions of managed apps, including imports, without another prompt.
 
 [Library preview](https://github.com/rusty-win-tools/Hub/blob/main/docs/images/library.png) · [Installation preview](https://github.com/rusty-win-tools/Hub/blob/main/docs/images/install.png) (example versions)
 
@@ -115,50 +123,64 @@ Opening a plan does not install apps or apply settings.
 Under **Settings**, assign Ctrl+Alt+Shift plus a letter or digit to an installed
 app. Shortcuts work while Hub is running and are unregistered on exit. If a
 shortcut is already in use, choose a different key. Ctrl+B collapses the
-sidebar. The standalone edition's appearance panel sets light/dark mode and rail width for the
-next launch of compatible managed apps. Bar, Pulse and Hub have separate controls.
+sidebar. **Managed app appearance** applies a light or dark theme and sidebar
+size on the next launch from Hub. These launches use a separate local profile
+under `Hub.WinUI\ManagedProfiles`. **Reset profiles** switches back to the
+usual data folders without deleting either profile. Bar, Pulse and Hub have
+separate controls.
 
-Hub stores pins and launch shortcuts in `%LOCALAPPDATA%\Hub\library.json`.
+Hub stores pins in `pins.json` and launch shortcuts in `library.json` under
+`%LOCALAPPDATA%\Rusty\Hub.WinUI`.
 File handoff paths and GitHub release details stay in memory.
 
-## WinUI 3 preview
+## WinUI 3 and local builds
 
-The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
-and Worksets under `%LOCALAPPDATA%\Rusty\Hub.WinUI`. The release downloads
-still use the original interface; some features and shortcuts differ.
+The Windows downloads use WinUI 3 and a local Rust engine. Settings and
+Worksets live in `%LOCALAPPDATA%\Rusty\Hub.WinUI`, separate from the classic app.
 
-From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+For a framework-dependent build, use the .NET 10 SDK, Windows App Runtime 2, stable Rust
 for MSVC, Visual C++ tools and the Windows SDK:
 
 ```powershell
-dotnet build .\winui\RustyHub.csproj -c Release -r win-x64
+dotnet build .\winui\RustyHub.csproj -c Release -r win-x64 -p:Platform=x64
 cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
 ```
 
-Open `RustyHub.exe` in the build output. Keep `rusty-hub-engine.exe` and
+Open `Hub.exe` in the build output. Keep `rusty-hub-engine.exe` and
 the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
+For a self-contained build, run `.\release.ps1` from the repository root.
+It checks the Rust engine, publishes the WinUI project and verifies the ZIP
+under `dist`. The root Cargo project also contains the classic interface.
+GitHub Actions builds x64 and ARM64, checks the installers against the ZIPs,
+and publishes both formats and checksums only for the current approved PR
+merge on `main`.
 
 ## Build
 
 Use stable Rust with rustfmt and Clippy, the Windows SDK, Visual Studio C++
-desktop tools, and PowerShell 7. Run `.\release.ps1` for a native checked ZIP
-and EXE in `dist`. For a cross-build, install the matching MSVC libraries
+desktop tools, and PowerShell 7. Run `.\release.ps1` for a checked WinUI ZIP
+in `dist`. For a cross-build, install the matching MSVC libraries
 and Rust target and pass `-Architecture arm64` or `-Architecture x64`.
 The `ui` crate ships in this repository. No adjacent checkout is required.
 
-`cargo test --locked` runs offline tests. With GitHub CLI access to Relay,
+`cargo test --locked` runs offline tests. To exercise a real upgrade in a
+temporary library, set `RUSTY_HUB_LEGACY` to a classic `<Name>.exe` and
+`RUSTY_HUB_ZIP` to a newer native ZIP for that app, with its checksums beside
+it. Run `cargo test --locked --manifest-path .\winui\engine\Cargo.toml upgrade_and_remove_offline -- --ignored`.
+
+With GitHub CLI access to Relay,
 `cargo test --locked install_import_and_remove_in_isolation -- --ignored`
-also checks real release download and local import in temporary directories,
+checks real release downloads and launcher handling in temporary directories,
 without executing the downloaded file.
 To check local app builds instead, set `RUSTY_HUB_TEST_APPS` to a semicolon-separated
-list of paths to named EXEs, then run `cargo test --locked import_named_builds_offline -- --ignored`.
+list of paths to named classic EXEs, then run `cargo test --locked import_named_builds_offline -- --ignored`.
 
-CI runs on x64 and ARM64. Passing `main` builds publish a GitHub release.
 [Microsoft Store packaging](store/README.md) is paused.
 
 ### Build the Windows installer
 
-From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+From the repository root in PowerShell 7.3 or later, with the .NET 10 SDK:
 
 ```powershell
 .\release.ps1 -Architecture x64
@@ -166,5 +188,5 @@ From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newe
 ```
 
 Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
-in a temporary folder and checks the packaged executable against the ZIP before writing
+in a temporary folder and checks every installed file against the ZIP before writing
 the MSI to `dist`.

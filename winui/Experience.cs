@@ -16,37 +16,91 @@ public sealed partial class MainWindow
     private sealed record Offer(Product App, string Latest, long Size, long Ticket);
 
     private readonly TextBox search = new() { PlaceholderText = "Search names, features or file types" };
-    private readonly ComboBox group = new();
-    private readonly ComboBox collection = new() { Items = { "All apps", "Managed", "Pinned", "Updates", "Ready to install", "Unavailable" }, SelectedIndex = 0 };
+    private readonly ComboBox group = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox collection = new() { Items = { "All apps", "Managed", "Pinned", "Updates", "Ready to install", "Unavailable" },
+        SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ListView catalog = new() { SelectionMode = ListViewSelectionMode.Single };
-    private readonly TextBlock libraryCount = Caption("Reading the offline catalog…");
+    private readonly TextBlock libraryCount = Hint("Reading the offline catalog…");
+    private readonly Border catalogLayout = new();
+    private readonly ScrollViewer catalogEmpty = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel detail = new() { Spacing = 12 };
     private readonly ScrollViewer inspector = new();
     private readonly Dictionary<string, BitmapImage> icons = [];
     private readonly List<Product> apps = [];
     private readonly List<Offer> updates = [];
     private readonly StackPanel results = new() { Spacing = 8 };
-    private readonly StackPanel batchActions = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
-    private readonly TextBlock updateState = Note("Check GitHub for all managed copies, including those hidden by your filters. Review manual updates before installing.");
+    private readonly Panel batchActions = RustyUi.Toolbar();
+    private readonly TextBlock updateState = Note("Check GitHub for all managed copies, including apps outside your filters. Review versions and total download size before installing.");
     private readonly ProgressBar progress = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel handoff = new() { Spacing = 10 };
+    private readonly Dictionary<string, CheckBox> itemChecks = [];
+    private readonly TextBlock selectionCount = Heading("Local items");
+    private readonly Panel selectionActions = RustyUi.Toolbar();
+    private readonly TextBlock routeHeading = Heading("Compatible apps");
     private readonly StackPanel routeRows = new() { Spacing = 8 };
     private readonly TextBox routeQuery = new() { PlaceholderText = "Search compatible destinations and file types" };
     private readonly Dictionary<string, (string? Version, string? Issue)> listings = [];
     private readonly StackPanel scanBar = new() { Visibility = Visibility.Collapsed };
-    private readonly TextBlock scanMessage = Caption("");
+    private readonly TextBlock scanMessage = Hint("");
     private JsonElement selection;
     private HashSet<string>? matches, routeMatches;
     private string arch = "", folder = "";
-    private bool busy, stopAfterCurrent, catalogStopping;
+    private bool busy, stopAfterCurrent, catalogStopping, manualReport;
     private int searchRevision, routeRevision, selectionRevision;
 
     private static TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
-    private static StackPanel Line(params UIElement[] items)
+    private static TextBlock Hint(string text)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var item in items) row.Children.Add(item);
+        var hint = Caption(text);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.TextTrimming = TextTrimming.None;
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        return hint;
+    }
+
+    private static StackPanel Stack(params UIElement[] items)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        foreach (var item in items) panel.Children.Add(item);
+        return panel;
+    }
+
+    private static Border TableHead(Grid columns)
+    {
+        var head = RustyUi.Inset(columns);
+        head.Padding = new(10, 6, 10, 6);
+        return head;
+    }
+
+    private static Grid TableRow(Grid row)
+    {
+        row.Margin = new(10, 3, 10, 3);
         return row;
+    }
+
+    private static StackPanel AppLabel(string title, string? category = null)
+    {
+        var name = RustyUi.Cell(title);
+        name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        var label = Stack(name);
+        label.Spacing = 2;
+        if (!string.IsNullOrWhiteSpace(category)) label.Children.Add(RustyUi.Cell(category, muted: true));
+        return label;
+    }
+
+    private static ScrollViewer Workspace(FrameworkElement left, FrameworkElement right, double leftWeight)
+    {
+        const double breakpoint = 770;
+        var view = new ScrollViewer { Content = RustyUi.Pair(left, right, breakpoint, leftWeight) };
+        left.Height = right.Height = 420;
+        view.SizeChanged += (_, args) =>
+        {
+            bool stacked = args.NewSize.Width < breakpoint;
+            double height = Math.Max(240, Math.Floor(args.NewSize.Height) - 2);
+            left.Height = stacked ? Math.Clamp(height * .56, 205, 320) : height;
+            right.Height = stacked ? double.NaN : height;
+        };
+        return view;
     }
 
     private static Grid Body(FrameworkElement header, FrameworkElement content)
@@ -107,17 +161,20 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(group, "App category");
         AutomationProperties.SetName(collection, "Library filter");
         AutomationProperties.SetName(catalog, "Available Rusty apps");
+        AutomationProperties.SetName(inspector, "Selected app and package actions");
+        ToolTipService.SetToolTip(search, "Search by app, feature or file type (Ctrl+F)");
         search.TextChanged += async (_, _) => await GuardAsync(SearchAsync);
         group.SelectionChanged += (_, _) => ShowCatalog();
         collection.SelectionChanged += (_, _) => ShowCatalog();
         catalog.SelectionChanged += (_, _) => ShowProduct();
-        var split = new Grid { ColumnSpacing = 14 };
-        split.ColumnDefinitions.Add(new() { Width = new(5, GridUnitType.Star) });
-        split.ColumnDefinitions.Add(new() { Width = new(6, GridUnitType.Star) });
-        split.Children.Add(catalog);
         inspector.Content = detail;
-        Grid.SetColumn(inspector, 1);
-        split.Children.Add(inspector);
+        inspector.Padding = new(0, 0, 6, 0);
+        var status = RustyUi.Cell("Library status", muted: true);
+        status.TextAlignment = TextAlignment.Right;
+        var entries = Body(TableHead(CatalogColumns(RustyUi.Cell("App / category", muted: true), status)), catalog);
+        entries.RowSpacing = 4;
+        catalogLayout.Child = Workspace(entries, inspector, 1.07);
+        var split = new Grid { Children = { catalogLayout, catalogEmpty } };
         scanBar.Children.Add(Row(new ProgressRing { IsActive = true, Width = 22, Height = 22 }, scanMessage,
             ActionButton("Stop after current", () =>
             {
@@ -125,23 +182,29 @@ public sealed partial class MainWindow
                 scanMessage.Text = "Finishing the current release check…";
                 return Task.CompletedTask;
             })));
-        var tools = new StackPanel { Spacing = 8, Children = { Row(group, search, collection), libraryCount, AutomaticBar(), scanBar } };
+        var tools = Stack(RustyUi.Pair(search, RustyUi.Cells((group, 1.1), (collection, 1)), 640, 1.15),
+            RustyUi.Pair(libraryCount, AutomaticBar(), 700, 1.18), scanBar);
         AddPage("Apps", "\uE71D", Body(tools, split), RefreshAsync,
-            Line(ActionButton("Refresh library", RefreshAsync), ActionButton("Rescan all…", ScanCatalogAsync),
-                ActionButton("Update all…", CheckManagedAsync, true)));
+            RustyUi.Toolbar(ActionButton("Refresh library", RefreshAsync), ActionButton("Rescan all…", ScanCatalogAsync),
+                ActionButton("Check updates", CheckManagedAsync, true)));
 
-        var intro = new StackPanel { Spacing = 10, Children =
-        {
-            Heading("Managed updates"), updateState, progress, batchActions, AutomaticBar()
-        }};
+        AutomationProperties.SetName(progress, "Managed apps processed");
+        var intro = Stack(RustyUi.Pair(updateState, AutomaticBar(), 760, 1.22), progress, batchActions);
         AddPage("Updates", "\uE895", Body(Card(intro), new ScrollViewer { Content = results }),
             commands: ActionButton("Check managed apps", CheckManagedAsync, true));
 
         AutomationProperties.SetName(routeQuery, "Search compatible destinations");
+        ToolTipService.SetToolTip(routeQuery, "Search compatible apps (Ctrl+F)");
         routeQuery.TextChanged += async (_, _) => await GuardAsync(FilterRoutesAsync);
-        AddPage("Handoff", "\uE8C8", Body(routeQuery, new ScrollViewer { Content = handoff }),
+        selectionActions.Children.Add(ActionButton("Select all", () => ShowRoutesAsync(new { op = "chooseAll", selected = true })));
+        selectionActions.Children.Add(ActionButton("Select none", () => ShowRoutesAsync(new { op = "chooseAll", selected = false })));
+        selectionActions.Children.Add(ActionButton("Clear list", () => ShowRoutesAsync(new { op = "clear" })));
+        selectionActions.Visibility = Visibility.Collapsed;
+        var basket = Body(Stack(selectionCount, selectionActions), new ScrollViewer { Content = handoff, Padding = new(0, 0, 6, 0) });
+        var destinations = Body(Stack(routeHeading, routeQuery), new ScrollViewer { Content = routeRows, Padding = new(0, 0, 6, 0) });
+        AddPage("Handoff", "\uE8C8", Workspace(basket, destinations, .82),
             () => ShowRoutesAsync(new { op = "routes" }),
-            Line(ActionButton("Add files", () => AddPathAsync(false), true),
+            RustyUi.Toolbar(ActionButton("Add files", () => AddPathAsync(false), true),
                  ActionButton("Add folder", () => AddPathAsync(true))));
         BuildSettings();
     }
@@ -188,6 +251,7 @@ public sealed partial class MainWindow
         ShowManagedAppearance(data.GetProperty("profiles"), data.GetProperty("profileIssue").GetString());
         RefreshShortcuts();
         ShowCatalog();
+        if (!manualReport) ShowManagedCopies();
     }
 
     private async Task SearchAsync()
@@ -250,9 +314,41 @@ public sealed partial class MainWindow
             {
                 scanBar.Visibility = Visibility.Collapsed;
                 ShowCatalog();
+                if (!manualReport) ShowManagedCopies();
                 await CallAsync(new { op = "endCatalog" });
             }
         });
+    }
+
+    private static Grid CatalogColumns(FrameworkElement app, FrameworkElement state) =>
+        RustyUi.Cells((app, 1.8), (state, 1));
+
+    private void ResetFilters()
+    {
+        matches = null;
+        search.Text = "";
+        group.SelectedIndex = collection.SelectedIndex = 0;
+    }
+
+    private StackPanel EmptyCatalog()
+    {
+        bool uncheckedReleases = listings.Count == 0 && collection.SelectedIndex is 3 or 4 or 5;
+        var (title, hint) = collection.SelectedIndex switch
+        {
+            _ when uncheckedReleases => ("No release checks yet", "Rescan the catalog to see which packages are available from GitHub."),
+            1 => ("No managed apps here", "Clear your filters to find an app to install or import."),
+            2 => ("No pinned apps here", "Pin an app from its details to keep it at the top of the catalog."),
+            3 => ("No updates in this view", "Check managed apps to compare your installed versions with the latest releases."),
+            _ => ("No matching apps", "Try a different name, feature or file type, or clear your filters.")
+        };
+        var actions = RustyUi.Toolbar(ActionButton("Clear filters", () =>
+        {
+            ResetFilters();
+            search.Focus(FocusState.Keyboard);
+            return Task.CompletedTask;
+        }));
+        if (uncheckedReleases) actions.Children.Add(ActionButton("Rescan all…", ScanCatalogAsync));
+        return Stack(RustyUi.Empty("\uE721", title, hint), actions);
     }
 
     private void ShowCatalog()
@@ -270,19 +366,20 @@ public sealed partial class MainWindow
                 (collection.SelectedIndex == 3 && !Newer(app)) ||
                 (collection.SelectedIndex == 4 && (app.Version != null || listing.Version == null || app.Issue != null)) ||
                 (collection.SelectedIndex == 5 && listing.Issue == null && app.Issue == null)) continue;
-            var subtitle = app.Group + (app.Version != null ? $"  ·  v{app.Version}" :
-                app.Issue != null ? "  ·  Needs attention" : "");
-            if (Newer(app)) subtitle += "  ·  Update available";
-            else if (listing.Issue != null) subtitle += "  ·  Check failed";
-            else if (app.Version == null && listing.Version != null) subtitle += $"  ·  Get v{listing.Version}";
-            var text = new StackPanel { Spacing = 2, Children = { Label(app.Title), Caption(subtitle) } };
+            string state = app.Issue != null ? "Needs attention" : app.Version != null ? $"v{app.Version}" : "Not installed";
+            string? release = listing.Issue != null ? "Check failed" : Newer(app) ? $"Update to v{listing.Version}" :
+                app.Version == null && listing.Version != null && app.Issue == null ? $"Get v{listing.Version}" : null;
+            var status = Stack(RustyUi.Cell(state, numeric: true, muted: app.Version == null && app.Issue == null));
+            status.Spacing = 2;
+            status.VerticalAlignment = VerticalAlignment.Center;
+            if (release != null) status.Children.Add(RustyUi.Cell(release, numeric: true, muted: app.Version != null));
             var pin = new FontIcon { Glyph = "\uE718", FontSize = 14, Visibility = ShowIf(app.Pinned) };
             var item = new ListViewItem
             {
-                Content = Row(IconFor(app.Name), text, pin), Tag = app, Padding = new(10, 9, 10, 9),
-                HorizontalContentAlignment = HorizontalAlignment.Stretch
+                Content = CatalogColumns(Row(IconFor(app.Name, 32), AppLabel(app.Title, app.Group), pin), status),
+                Tag = app, Padding = new(10, 7, 10, 7), Style = StyleFor("ResultItem")
             };
-            AutomationProperties.SetName(item, $"{app.Title}, {subtitle}{(app.Pinned ? ", pinned" : "")}");
+            AutomationProperties.SetName(item, $"{app.Title}, {app.Group}, {state} {release}{(app.Pinned ? ", pinned" : "")}");
             var context = new MenuFlyout();
             var pinAction = new MenuFlyoutItem { Text = app.Pinned ? "Unpin" : "Pin" };
             pinAction.Click += async (_, _) => await GuardAsync(() => PinAsync(app));
@@ -298,10 +395,15 @@ public sealed partial class MainWindow
             if (app.Name == selected) index = catalog.Items.Count;
             catalog.Items.Add(item);
         }
-        libraryCount.Text = $"{catalog.Items.Count} shown  ·  {apps.Count(a => a.Version != null)} managed  ·  Windows {arch}"
+        libraryCount.Text = $"{catalog.Items.Count} of {apps.Count} apps  ·  {apps.Count(a => a.Version != null)} managed  ·  Windows {arch}"
             + (listings.Count > 0 ? $"  ·  {apps.Count(Newer)} updates in {listings.Count} checks" : "");
-        if (catalog.Items.Count > 0) catalog.SelectedIndex = index;
-        else ShowProduct();
+        bool empty = catalog.Items.Count == 0;
+        catalogLayout.Visibility = ShowIf(!empty);
+        catalogEmpty.Visibility = ShowIf(empty);
+        catalogEmpty.Content = empty ? EmptyCatalog() : null;
+        if (empty) return;
+        catalog.SelectedIndex = index;
+        catalog.ScrollIntoView(catalog.SelectedItem);
     }
 
     private Task OpenProductAsync(string name) => ExclusiveAsync(async () => await CallAsync(new { op = "open", name }));
@@ -315,47 +417,60 @@ public sealed partial class MainWindow
     private void ShowProduct()
     {
         detail.Children.Clear();
-        if ((catalog.SelectedItem as ListViewItem)?.Tag is not Product app)
-        {
-            detail.Children.Add(Card(Note("No matching apps. Clear search or change your library filters.")));
-            return;
-        }
+        if ((catalog.SelectedItem as ListViewItem)?.Tag is not Product app) return;
+        inspector.ChangeView(null, 0, null, true);
         var pin = ActionButton(app.Pinned ? "Unpin" : "Pin", () => PinAsync(app));
+        AutomationProperties.SetName(pin, $"{pin.Content} {app.Title}");
         var title = Heading(app.Title);
         title.TextWrapping = TextWrapping.Wrap;
-        var sheet = new StackPanel { Spacing = 12, Children =
-        {
-            Row(IconFor(app.Name, 50), title, pin), Note(app.Detail),
-            Caption(app.Version is null ? app.Group : $"Managed copy  ·  v{app.Version}")
-        }};
-        if (listings.TryGetValue(app.Name, out var listing))
-            sheet.Children.Add(Note(listing.Issue ?? $"Latest stable release: {listing.Version}"));
-        if (app.Version != null && isolatedApps.Contains(app.Name))
-            sheet.Children.Add(Caption("Uses a separate app profile when opened from this Hub preview."));
+        var name = Stack(title, Hint(app.Group));
+        name.Spacing = 2;
+        var listing = listings.GetValueOrDefault(app.Name);
+        var installed = app.Issue != null ? "Unavailable" : app.Version ?? "Not installed";
+        var latest = listing.Issue != null ? "Check failed" : listing.Version ?? "Not checked";
+        var versions = RustyUi.Cells(
+            (RustyUi.Cell("Managed copy", muted: true), 1), (RustyUi.Cell(installed, numeric: true), 1));
+        var release = RustyUi.Cells(
+            (RustyUi.Cell("Stable release", muted: true), 1), (RustyUi.Cell(latest, numeric: true), 1));
+        var sheet = Stack(Row(IconFor(app.Name, 44), name, pin), Note(app.Detail), RustyUi.Inset(Stack(versions, release)));
+        sheet.Spacing = 12;
+        if (listing.Issue != null) sheet.Children.Add(Note(listing.Issue));
         if (app.Issue != null) sheet.Children.Add(Note(app.Issue));
         else
         {
+            var actions = RustyUi.Toolbar();
             if (app.Version != null)
-                sheet.Children.Add(ActionButton("Open", () => OpenProductAsync(app.Name), true));
-            sheet.Children.Add(ActionButton(app.Version == null ? "Review install from GitHub" : "Check for update",
+                actions.Children.Add(ActionButton("Open", () => OpenProductAsync(app.Name), true));
+            actions.Children.Add(ActionButton(app.Version == null ? "Review install from GitHub…" :
+                Newer(app) ? "Review update…" : "Check for update",
                 () => ExclusiveAsync(() => ReviewOneAsync(app)), app.Version == null));
-            var local = Line(ActionButton("Import EXE", () => ExclusiveAsync(() => ImportAsync(app))));
-            if (app.Version != null) local.Children.Add(ActionButton("Remove", () => ExclusiveAsync(() => RemoveAsync(app))));
-            sheet.Children.Add(local);
+            sheet.Children.Add(actions);
+            if (app.Version != null && isolatedApps.Contains(app.Name))
+                sheet.Children.Add(Hint("Uses a separate app profile when opened from Hub."));
         }
         detail.Children.Add(Card(sheet));
         var where = Note(folder);
         where.IsTextSelectionEnabled = true;
-        detail.Children.Add(Card(new StackPanel { Spacing = 7, Children =
+        var library = Stack(Heading("Managed library"), where, Hint("Hub installs each complete ZIP as a folder. Original files, classic Hub, Store and MSI installations stay separate."));
+        if (app.Issue == null)
         {
-            Label("Preview library"), where, Note("Separate from classic Hub, Store and MSI copies. Release checks and approved manual or automatic downloads contact GitHub.")
-        }}));
+            library.Children.Add(Hint("To import a ZIP, put the release’s SHA256SUMS.txt in the same folder as the ZIP."));
+            var local = RustyUi.Toolbar(ActionButton("Import ZIP or legacy EXE…", () => ExclusiveAsync(() => ImportAsync(app))));
+            if (app.Version != null) local.Children.Add(ActionButton("Remove…", () => ExclusiveAsync(() => RemoveAsync(app))));
+            library.Children.Add(local);
+        }
+        library.Children.Add(Hint("Release checks and approved manual or automatic downloads contact GitHub."));
+        detail.Children.Add(Card(library));
     }
 
     private async Task ImportAsync(Product app)
     {
-        var path = await OpenFileAsync(".exe");
-        if (path == null || !await ConfirmAsync($"Import {app.Title}?", $"{path}\n\nOnly choose a file you trust. Hub checks product, version and Windows {arch}, not the publisher. This replaces only the managed preview copy. Close the app first.{ReviewWarning}", "Import")) return;
+        var path = await OpenFileAsync(".zip", ".exe");
+        if (path == null) return;
+        var format = Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase)
+            ? "Hub requires the release’s SHA256SUMS.txt beside the ZIP and installs the complete package as a folder."
+            : "Hub imports this legacy EXE as a standalone app.";
+        if (!await ConfirmAsync($"Import {app.Title}?", $"{path}\n\n{format} Only choose a file you trust. Hub checks product, version and Windows {arch}, not the publisher.\n\nClose the app first. Only the managed copy can be replaced.{ReviewWarning}", "Import")) return;
         await ClearReviewAsync();
         var version = await CallAsync(new { op = "import", name = app.Name, from = app.Version, path, approved = true });
         await ReadLibraryAsync();
@@ -364,7 +479,7 @@ public sealed partial class MainWindow
 
     private async Task RemoveAsync(Product app)
     {
-        if (!await ConfirmAsync($"Remove {app.Title} {app.Version}?", $"Close the app first. Only its managed preview executable and Hub shortcut will be removed. Your original files and preferences stay on this PC.{ReviewWarning}", "Remove")) return;
+        if (!await ConfirmAsync($"Remove {app.Title} {app.Version}?", $"Close the app first. Only its managed package and Hub shortcut will be removed. Your original files and preferences stay on this PC.{ReviewWarning}", "Remove")) return;
         await ClearReviewAsync();
         await CallAsync(new { op = "remove", name = app.Name, from = app.Version, approved = true });
         await ReadLibraryAsync();
@@ -374,7 +489,7 @@ public sealed partial class MainWindow
     private static string SizeOf(long size) => size >= 1048576 ? $"{size / 1048576.0:N1} MiB" : $"{size:N0} bytes";
     private static string Change(Offer offer) =>
         (offer.App.Version is null ? "" : $"{offer.App.Version} → ") + $"{offer.Latest}  ·  {SizeOf(offer.Size)}";
-    private string Checks => $"Windows {arch}  ·  GitHub / rusty-win-tools\n\nClose these apps first. Hub checks SHA-256, size, product, version and architecture before replacing any managed copy.";
+    private string Checks => $"Windows {arch}  ·  GitHub / rusty-win-tools\n\nClose affected apps first. Hub checks SHA-256, size, product, version and architecture before replacing any managed copy. Each complete ZIP is installed as a folder.";
 
     private async Task<Offer?> ReviewAsync(Product app, bool batch = false)
     {
@@ -409,7 +524,11 @@ public sealed partial class MainWindow
             listings[app.Name] = (null, error.Message);
             throw;
         }
-        finally { ShowCatalog(); }
+        finally
+        {
+            ShowCatalog();
+            if (!manualReport) ShowManagedCopies();
+        }
         if (offer == null) { Notify($"{app.Title} is up to date."); return; }
         var verb = app.Version == null ? "Install" : "Update";
         if (!await ConfirmAsync($"{verb} {app.Title}?", $"{Change(offer)}\nGitHub: rusty-win-tools/{app.Name}\n{Checks}", verb))
@@ -428,15 +547,60 @@ public sealed partial class MainWindow
     {
         await CallAsync(new { op = "discardReview" });
         updates.Clear();
-        results.Children.Clear();
         batchActions.Children.Clear();
-        updateState.Text = "Check all managed copies for updates. You’ll review the versions and total download before installing.";
+        manualReport = false;
+        ShowManagedCopies();
     }
 
-    private void Result(Product app, string message)
+    private static Grid VersionColumns(FrameworkElement app, string from, string to, string? size, bool header = false)
     {
-        var text = new StackPanel { Spacing = 3, Children = { Label(app.Title), Note(message) } };
-        results.Children.Add(Card(Row(IconFor(app.Name), text, Caption(app.Group))));
+        var current = RustyUi.Cell(from, numeric: true, muted: header);
+        var latest = RustyUi.Cell(to, numeric: true, muted: header);
+        return size == null
+            ? RustyUi.Cells((app, 2.3), (current, 1), (latest, 1))
+            : RustyUi.Cells((app, 2.3), (current, 1), (latest, 1), (RustyUi.Cell(size, numeric: true, muted: header), 1.2));
+    }
+
+    private static Border VersionHead(string from, string to, bool download = false) =>
+        TableHead(VersionColumns(RustyUi.Cell("App", muted: true), from, to, download ? "Download" : null, header: true));
+
+    private UIElement VersionRow(string name, string title, string state, string? from, string? to,
+        string? size = null, string? issue = null)
+    {
+        var label = Row(IconFor(name, 28), AppLabel(title, state), new Grid());
+        var row = TableRow(VersionColumns(label, from ?? "—", to ?? "—", size));
+        if (issue == null) return row;
+        var message = Note(issue);
+        message.IsTextSelectionEnabled = true;
+        message.Margin = new(10, 0, 10, 4);
+        return Stack(row, message);
+    }
+
+    private void ShowManagedCopies()
+    {
+        results.Children.Clear();
+        if (!apps.Any(app => app.Version != null))
+        {
+            updateState.Text = "Only apps in Hub’s managed library are checked for updates.";
+            results.Children.Add(Stack(RustyUi.Empty("\uE895", "No managed apps",
+                "Install an app from GitHub or import a package from your PC to check for updates here."),
+                ActionButton("Browse apps", () =>
+                {
+                    ResetFilters();
+                    GoTo(0);
+                    return Task.CompletedTask;
+                })));
+            return;
+        }
+        updateState.Text = "Check GitHub for all managed copies, including apps outside your filters. Review versions and total download size before installing.";
+        results.Children.Add(VersionHead("Installed", "Last check"));
+        foreach (var app in apps.Where(a => a.Version != null).OrderBy(a => a.Title))
+        {
+            var listing = listings.GetValueOrDefault(app.Name);
+            string state = listing.Issue != null ? "Check failed" : listing.Version == null ? "Not checked" :
+                Newer(app) ? "Update available" : "Up to date";
+            results.Children.Add(VersionRow(app.Name, app.Title, state, app.Version, listing.Version, issue: listing.Issue));
+        }
     }
 
     private Task CheckManagedAsync() => ExclusiveAsync(async () =>
@@ -445,15 +609,11 @@ public sealed partial class MainWindow
         if (hostIndex != 1) GoTo(1);
         await ReadLibraryAsync();
         var managed = apps.Where(a => a.Version != null).ToArray();
-        if (managed.Length == 0)
-        {
-            updateState.Text = "No managed apps yet. Import an EXE or install from the Apps page.";
-            return;
-        }
+        if (managed.Length == 0) return;
         await BatchAsync(managed, false);
         if (updates.Count > 0)
         {
-            batchActions.Children.Add(ActionButton("Update all", () => ExclusiveAsync(ApplyAllAsync), true));
+            batchActions.Children.Add(ActionButton("Update all…", () => ExclusiveAsync(ApplyAllAsync), true));
             batchActions.Children.Add(ActionButton("Dismiss review", () => ExclusiveAsync(ClearReviewAsync)));
         }
         ShowCatalog();
@@ -464,14 +624,16 @@ public sealed partial class MainWindow
         if (hostDialog || hostClosing || updates.Count == 0) return false;
         var list = new StackPanel { Spacing = 8 };
         foreach (var offer in updates)
-            list.Children.Add(Row(IconFor(offer.App.Name, 28), Label(offer.App.Title), Note(Change(offer))));
+            list.Children.Add(Row(IconFor(offer.App.Name, 28), AppLabel(offer.App.Title, $"{offer.App.Version} → {offer.Latest}"),
+                RustyUi.Cell(SizeOf(offer.Size), numeric: true)));
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = $"Update {updates.Count} apps?",
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme,
+            Title = updates.Count == 1 ? "Update one app?" : $"Update {updates.Count} apps?",
             Content = new StackPanel { Spacing = 12, Children =
             {
-                Note(updateState.Text), new ScrollViewer { Content = list, MaxHeight = 214 },
-                Note(Checks), Caption("Only the listed copies will be updated. Unavailable or changed copies are skipped.")
+                Note(updateState.Text), new ScrollViewer { Content = list, MaxHeight = Math.Clamp(Root.ActualHeight - 430, 94, 248) },
+                Note(Checks), Hint("Only the listed copies will be updated. Unavailable or changed copies are skipped.")
             } },
             PrimaryButtonText = "Update all", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
         };
@@ -483,7 +645,6 @@ public sealed partial class MainWindow
     private async Task ApplyAllAsync()
     {
         if (!await ConfirmUpdatesAsync()) return;
-        results.Children.Clear();
         try { await BatchAsync(updates.Select(u => u.App).ToArray(), true); }
         finally
         {
@@ -495,6 +656,9 @@ public sealed partial class MainWindow
 
     private async Task BatchAsync(Product[] managed, bool applying)
     {
+        manualReport = true;
+        results.Children.Clear();
+        results.Children.Add(VersionHead(applying ? "Before" : "Installed", applying ? "After" : "Release", download: true));
         stopAfterCurrent = false;
         progress.Visibility = Visibility.Visible;
         progress.Maximum = managed.Length;
@@ -523,20 +687,22 @@ public sealed partial class MainWindow
                     if (applying)
                     {
                         var version = await ApplyAsync(updates[done]);
-                        Result(app, $"Updated to {version}");
+                        results.Children.Add(VersionRow(app.Name, app.Title, "Updated", app.Version, version.ToString(),
+                            SizeOf(updates[done].Size)));
                     }
                     else if (await ReviewAsync(app, true) is Offer offer)
                     {
                         updates.Add(offer);
-                        Result(app, Change(offer));
+                        results.Children.Add(VersionRow(app.Name, app.Title, "Update available", app.Version, offer.Latest,
+                            SizeOf(offer.Size)));
                     }
-                    else Result(app, $"Up to date  ·  {app.Version}");
+                    else results.Children.Add(VersionRow(app.Name, app.Title, "Up to date", app.Version, listings[app.Name].Version, "—"));
                 }
                 catch (PreviewException error) when (!error.Disconnected)
                 {
                     if (!applying) listings[app.Name] = (null, error.Message);
                     failed++;
-                    Result(app, $"Skipped  ·  {error.Message}");
+                    results.Children.Add(VersionRow(app.Name, app.Title, "Skipped", app.Version, null, "—", error.Message));
                 }
                 progress.Value = ++done;
             }
@@ -596,31 +762,37 @@ public sealed partial class MainWindow
         var response = await CallAsync(request);
         if (token != selectionRevision) return;
         selection = response;
-        var paths = selection.GetProperty("paths");
+        var paths = selection.GetProperty("paths").EnumerateArray().Select(p => p.ToString()).ToArray();
         var chosen = selection.GetProperty("selected").EnumerateArray().Select(p => p.ToString()).ToHashSet();
-        handoff.Children.Clear();
-        if (paths.GetArrayLength() == 0)
+        selectionCount.Text = paths.Length == 0 ? "Local items" : $"Selected  ·  {chosen.Count} of {paths.Length}";
+        selectionActions.Visibility = ShowIf(paths.Length > 0);
+        if (paths.Length == 0)
         {
-            handoff.Children.Add(Card(Note("Add up to 64 local files or folders. Hub suggests apps that accept the whole selection. Nothing opens automatically.")));
-            return;
+            itemChecks.Clear();
+            handoff.Children.Clear();
+            handoff.Children.Add(RustyUi.Empty("\uE8B7", "Add files or folders",
+                "Drop up to 64 local items here or use the buttons above. You can change the selection before opening anything."));
         }
-        var basket = new StackPanel { Spacing = 8 };
-        basket.Children.Add(Row(Heading($"Selected  ·  {chosen.Count} of {paths.GetArrayLength()}"), new Grid(),
-            Line(ActionButton("All", () => ShowRoutesAsync(new { op = "chooseAll", selected = true })),
-                ActionButton("None", () => ShowRoutesAsync(new { op = "chooseAll", selected = false })),
-                ActionButton("Clear", () => ShowRoutesAsync(new { op = "clear" })))));
-        foreach (var path in paths.EnumerateArray().Select(p => p.ToString()))
+        else if (!itemChecks.Keys.SequenceEqual(paths))
         {
-            var remove = ActionButton("Remove", () => ShowRoutesAsync(new { op = "forget", path }));
-            AutomationProperties.SetName(remove, $"Remove {path} from selection");
-            var choice = new CheckBox { IsChecked = chosen.Contains(path), MinWidth = 32 };
-            AutomationProperties.SetName(choice, $"Include {path}");
-            choice.Click += async (_, _) => await GuardAsync(() => ShowRoutesAsync(new { op = "choose", path, selected = choice.IsChecked == true }));
-            basket.Children.Add(Row(choice, Note(path), remove));
+            itemChecks.Clear();
+            handoff.Children.Clear();
+            foreach (var path in paths)
+            {
+                var remove = IconButton("\uE711", $"Remove {path} from the list");
+                remove.Click += async (_, _) => await GuardAsync(() => ShowRoutesAsync(new { op = "forget", path }));
+                var choice = new CheckBox { MinWidth = 28 };
+                AutomationProperties.SetName(choice, $"Include {path}");
+                choice.Click += async (_, _) => await GuardAsync(() => ShowRoutesAsync(new { op = "choose", path, selected = choice.IsChecked == true }));
+                itemChecks.Add(path, choice);
+                var full = Path.TrimEndingDirectorySeparator(path);
+                var name = Path.GetFileName(full);
+                var label = AppLabel(name.Length == 0 ? full : name, Path.GetDirectoryName(full));
+                ToolTipService.SetToolTip(label, path);
+                handoff.Children.Add(Row(choice, label, remove));
+            }
         }
-        handoff.Children.Add(Card(basket));
-        handoff.Children.Add(Heading("Compatible destinations"));
-        handoff.Children.Add(routeRows);
+        foreach (var (path, choice) in itemChecks) choice.IsChecked = chosen.Contains(path);
         RenderRoutes();
     }
 
@@ -630,14 +802,24 @@ public sealed partial class MainWindow
         routeRows.Children.Clear();
         var routes = selection.GetProperty("routes");
         var paths = selection.GetProperty("selected");
+        routeHeading.Text = "Compatible apps";
+        if (paths.GetArrayLength() == 0)
+        {
+            routeRows.Children.Add(RustyUi.Empty("\uE8C8", "Select at least one item",
+                "Hub lists apps that accept the whole selection. Nothing opens automatically."));
+            return;
+        }
         foreach (var route in routes.EnumerateArray().OrderByDescending(r => r.GetProperty("ready").GetBoolean()))
         {
             var name = route.GetProperty("name").ToString();
             if (routeMatches != null && !routeMatches.Contains(name)) continue;
             var title = route.GetProperty("title").ToString();
-            var text = new StackPanel { Spacing = 4, Children = { Label(title), Note(route.GetProperty("detail").ToString()) } };
             var ready = route.GetProperty("ready").GetBoolean();
-            var action = ActionButton(ready ? "Open" : route.GetProperty("managed").GetBoolean() ? "Update" : "Find",
+            var managed = route.GetProperty("managed").GetBoolean();
+            var text = Stack(AppLabel(title, ready ? null : managed ? "Update needed" : "Not installed"),
+                Hint(route.GetProperty("detail").ToString()));
+            text.Spacing = 4;
+            var action = ActionButton(ready ? "Open" : "View app",
                 async () =>
                 {
                     if (ready)
@@ -647,10 +829,7 @@ public sealed partial class MainWindow
                     }
                     else
                     {
-                        group.SelectedIndex = collection.SelectedIndex = 0;
-                        search.Text = "";
-                        matches = null;
-                        ShowCatalog();
+                        ResetFilters();
                         GoTo(0);
                         var target = catalog.Items.OfType<ListViewItem>().FirstOrDefault(x => (x.Tag as Product)?.Name == name);
                         if (target != null)
@@ -660,11 +839,19 @@ public sealed partial class MainWindow
                         }
                     }
                 }, ready);
-            AutomationProperties.SetName(action, $"{action.Content} {title}");
-            routeRows.Children.Add(Card(Row(IconFor(name), text, action)));
+            AutomationProperties.SetName(action, ready ? $"Open selection with {title}" : $"View {title} in Apps");
+            routeRows.Children.Add(Card(Row(IconFor(name, 32), text, action)));
         }
-        if (routeRows.Children.Count == 0) routeRows.Children.Add(Note(paths.GetArrayLength() == 0
-            ? "Select at least one item." : "No destination matches these inputs and search terms."));
+        if (routeRows.Children.Count != 0) routeHeading.Text += $"  ·  {routeRows.Children.Count}";
+        else if (routes.GetArrayLength() == 0)
+            routeRows.Children.Add(RustyUi.Empty("\uE8C8", "No app accepts this selection", "Try fewer items or select files of the same type."));
+        else routeRows.Children.Add(Stack(RustyUi.Empty("\uE721", "No matching destinations",
+            "Try another app name or file type."), ActionButton("Clear search", () =>
+            {
+                routeQuery.Text = "";
+                routeQuery.Focus(FocusState.Keyboard);
+                return Task.CompletedTask;
+            })));
     }
 
 }

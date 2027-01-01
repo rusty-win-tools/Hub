@@ -10,10 +10,15 @@ public sealed partial class MainWindow
     private readonly DispatcherTimer updateTimer = new();
     private readonly ToggleSwitch automaticSwitch = new() { IsEnabled = false };
     private readonly List<(TextBlock Status, Button Stop)> automaticBars = [];
-    private readonly TextBlock automaticSchedule = Note("Reading the preview update setting…");
-    private readonly TextBlock lastAutomatic = Note("");
+    private readonly TextBlock automaticSchedule = Hint("Reading update settings…");
+    private readonly TextBlock lastAutomatic = Hint("");
     private readonly StackPanel automaticResults = new() { Spacing = 8 };
-    private readonly StackPanel automaticCommands = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly Expander automaticReport = new()
+    {
+        Header = "Automatic update results", HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed
+    };
+    private readonly Panel automaticCommands = RustyUi.Toolbar();
     private bool syncingAutomatic, automaticEnabled, changingAutomatic, automaticRunning, automaticStopping;
 
     private Grid AutomaticBar()
@@ -23,13 +28,14 @@ public sealed partial class MainWindow
         var stop = ActionButton("Stop after current", StopAutomaticAsync);
         stop.Visibility = Visibility.Collapsed;
         automaticBars.Add((status, stop));
-        return Row(new FontIcon { Glyph = "\uE895", FontSize = 15 }, status, Line(stop,
-            ActionButton("Update settings", () => { GoTo(3); return Task.CompletedTask; })));
+        var settings = IconButton("\uE713", "Automatic update settings");
+        settings.Click += (_, _) => GoTo(3);
+        return Row(new FontIcon { Glyph = "\uE895", FontSize = 15 }, status, RustyUi.Toolbar(stop, settings));
     }
 
     private void BuildSettings()
     {
-        AutomationProperties.SetName(automaticSwitch, "Automatically update apps managed by this Hub preview");
+        AutomationProperties.SetName(automaticSwitch, "Automatically update apps managed by Hub");
         automaticSwitch.Toggled += async (_, _) =>
         {
             if (!syncingAutomatic) await GuardAsync(ChangeAutomaticAsync);
@@ -39,23 +45,18 @@ public sealed partial class MainWindow
             updateTimer.Stop();
             await GuardAsync(() => StartAutomaticAsync(false));
         };
-        var card = new StackPanel { Spacing = 10, Children =
-        {
+        automaticReport.Content = automaticResults;
+        var card = Stack(
             Row(new FontIcon { Glyph = "\uE895" }, Heading("Automatic updates"), automaticSwitch),
-            Note("Only newer public releases of apps installed or imported into this preview library. Hub checks GitHub now, at startup and every six hours while open. It never changes the original EXE, classic Hub, MSI or Store installations."),
-            Note("Keep managed apps closed during updates. Each download is checked against the release SHA-256, size, Windows architecture, product and version."),
-            automaticSchedule, automaticCommands, lastAutomatic
-        }};
-        var shortcuts = new StackPanel { Spacing = 10, Children =
-        {
-            Heading("Launch shortcuts"),
-            Note("Press Ctrl+Alt+Shift and the chosen letter or digit while Hub is open. Shortcuts only open managed copies and are released on exit."),
-            shortcutRows
-        }};
-        AddPage("Settings", "\uE713", new ScrollViewer { Content = new StackPanel { Spacing = 12, Children =
-        {
-            Card(card), ManagedAppearanceCard(), Card(shortcuts), automaticResults
-        } } });
+            Note("Check GitHub now, at startup and every six hours while Hub is open. Only newer public releases replace managed apps, including imported copies."),
+            Hint("Keep apps closed during updates. Hub checks SHA-256, size, architecture, product and version. Original packages, classic Hub, MSI and Store installations stay separate."),
+            RustyUi.Inset(automaticSchedule), automaticCommands, lastAutomatic);
+        var shortcuts = Stack(Heading("Launch shortcuts"),
+            Hint("Press Ctrl+Alt+Shift and the chosen letter or digit while Hub is open. Shortcuts only open managed copies and are released on exit."),
+            shortcutRows);
+        var settings = Stack(RustyUi.Pair(Card(card), ManagedAppearanceCard(), 815, 1.04), automaticReport, Card(shortcuts));
+        settings.Spacing = 12;
+        AddPage("Settings", "\uE713", new ScrollViewer { Content = settings });
     }
 
     private void SetSwitch(bool enabled)
@@ -94,7 +95,7 @@ public sealed partial class MainWindow
         if (status.GetProperty("issue").GetString() is string error)
         {
             automaticSwitch.IsEnabled = false;
-            ShowAutomatic($"Automatic updates are off. Repair automatic-updates.json in the preview profile: {error}");
+            ShowAutomatic($"Automatic updates are off. Repair automatic-updates.json in the Hub profile: {error}");
             return;
         }
         if (!automaticEnabled)
@@ -123,7 +124,7 @@ public sealed partial class MainWindow
         try
         {
             if (enabled && !await ConfirmAsync("Allow automatic updates?",
-                "Hub will contact public GitHub releases and download and replace newer verified versions without another prompt, including for imported preview copies. Checks run now, at startup and every six hours while Hub is open.", "Turn on"))
+                "Hub will check public GitHub releases and replace managed apps with newer verified versions without another prompt, including imported copies. Complete ZIPs install as folders. Checks run now, at startup and every six hours while Hub is open.", "Turn on"))
                 return;
             if (!enabled && automaticRunning)
             {
@@ -166,30 +167,40 @@ public sealed partial class MainWindow
             automaticStopping = false;
             automaticCommands.Children.Clear();
             automaticCommands.Children.Add(ActionButton("Stop after current app", StopAutomaticAsync));
-            ShowAutomatic("Checking the managed preview library…");
+            ShowAutomatic("Checking the managed library…");
             try
             {
                 var start = await CallAsync(new { op = "startAutomatic", now });
                 if (!start.TryGetProperty("count", out var size)) return;
                 int total = size.GetInt32(), checkedApps = 0, updated = 0, failed = 0;
                 automaticResults.Children.Clear();
+                automaticReport.Visibility = Visibility.Collapsed;
                 void Outcome(JsonElement row)
                 {
                     var name = row.GetProperty("name").ToString();
-                    string message;
-                    if (row.GetProperty("issue").GetString() is string error)
+                    var error = row.GetProperty("issue").GetString();
+                    string state;
+                    if (error != null)
                     {
                         failed++;
-                        message = "Skipped   ·   " + error;
+                        state = "Skipped";
                     }
                     else if (row.GetProperty("updated").GetBoolean())
                     {
                         updated++;
                         listings.Remove(name);
-                        message = $"Updated   ·   {row.GetProperty("from")} → {row.GetProperty("version")}";
+                        state = "Updated";
                     }
-                    else message = $"Up to date   ·   {row.GetProperty("version")}";
-                    automaticResults.Children.Add(Card(Row(IconFor(name), Note($"{name}\n{message}"), new Grid())));
+                    else state = "Up to date";
+                    if (automaticResults.Children.Count == 0)
+                    {
+                        automaticResults.Children.Add(VersionHead("Before", "After"));
+                        automaticReport.Visibility = Visibility.Visible;
+                    }
+                    var title = apps.FirstOrDefault(a => a.Name == name)?.Title ?? name;
+                    automaticResults.Children.Add(VersionRow(name, title, state,
+                        row.TryGetProperty("from", out var from) ? from.GetString() : null,
+                        row.TryGetProperty("version", out var version) ? version.GetString() : null, issue: error));
                 }
                 foreach (var row in start.GetProperty("skipped").EnumerateArray()) Outcome(row);
                 bool stopped = false;
