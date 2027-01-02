@@ -540,9 +540,11 @@ impl PackReview {
             }
             let (package, tag) = packed_release(&folder, app)
                 .with_context(|| format!("Invalid pack for {}", app.title))?;
-            rows.push(
-                json!({"name":app.name,"tag":tag,"digest":package.digest(),"size":package.size}),
-            );
+            let path = folder.join(app.name).join(package.name());
+            rows.push(json!({
+                "name":app.name, "tag":tag, "digest":package.digest(), "size":package.size,
+                "expanded":packages::expanded_size(&path).ok()
+            }));
             items.insert(app.name, (package, tag));
         }
         Ok((
@@ -656,7 +658,9 @@ mod tests {
         let read = json!({"op":"packContents","folder":pack.path()});
         let mut apply = json!({"op":"importPack","name":app.name,"approved":true,"ticket":1});
         assert!(engine.run(&local, &apply).is_err());
-        let ticket = engine.run(&local, &read)?["ticket"].clone();
+        let review = engine.run(&local, &read)?;
+        assert!(review["items"][0]["expanded"].is_null());
+        let ticket = review["ticket"].clone();
         apply["approved"] = false.into();
         apply["ticket"] = ticket;
         assert!(engine.run(&local, &apply).is_err());
@@ -679,6 +683,38 @@ mod tests {
                 .contains("checksum")
         );
         assert!(!packages::target(&local, app).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn pack_review_counts_unpacked_files_without_installing() -> Result<()> {
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let pack = tempfile::tempdir()?;
+        let app = APPS[0];
+        let dir = pack.path().join(app.name);
+        fs::create_dir(&dir)?;
+        let [name, legacy] = packages::asset_names(app, packages::native_arch());
+        let mut zip = ZipWriter::new(fs::File::create_new(dir.join(&name))?);
+        zip.start_file("App.exe", SimpleFileOptions::default())?;
+        zip.write_all(&[7; 8192])?;
+        zip.start_file("docs/guide.md", SimpleFileOptions::default())?;
+        zip.write_all(b"guide")?;
+        drop(zip.finish()?);
+        fs::write(dir.join("version.txt"), "v1.0.0-local.1")?;
+        let read = |name: &str| -> Result<Value> {
+            fs::write(
+                dir.join("SHA256SUMS.txt"),
+                format!("{}  {name}", "a".repeat(64)),
+            )?;
+            Ok(PackReview::read(1, &json!({"folder":pack.path()}))?.1["items"][0].clone())
+        };
+        let item = read(&name)?;
+        assert_eq!(item["expanded"], 8197);
+        assert_eq!(item["size"], fs::metadata(dir.join(&name))?.len());
+        assert!(!dir.join("App.exe").exists());
+        fs::write(dir.join(&legacy), [1; 256])?;
+        assert_eq!(read(&legacy)?["expanded"], 256);
         Ok(())
     }
 

@@ -28,5 +28,15 @@ function Get-WinUIPayloadVersion([string]$Root, [string]$Architecture) {
         $deps.runtimeTarget.name -notlike "*/win-$Architecture") {
         throw "Invalid Hub version or runtime in the $Architecture package."
     }
+    $config = Get-Content -LiteralPath "$Root\Hub.runtimeconfig.json" -Raw | ConvertFrom-Json -AsHashtable
+    $frameworks = $config.runtimeOptions.includedFrameworks
+    $packages = $deps.targets[$deps.runtimeTarget.name]
+    if ($frameworks.name -notcontains 'Microsoft.NETCore.App' -or !$packages) {
+        throw 'Expected a self-contained .NET runtime.'
+    }
+    foreach ($framework in $frameworks) {
+        $pack = "runtimepack.$($framework.name).Runtime.win-$Architecture/$($framework.version)"
+        if (!$packages.ContainsKey($pack)) { throw "Missing runtime package in dependency manifest: $pack" }
+    }
     return $version
 }

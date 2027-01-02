@@ -74,12 +74,40 @@ fn valid_name(name: &str) -> bool {
         })
 }
 
-fn extract(file: File, root: &Path) -> Result<Inventory> {
-    let mut archive = zip::ZipArchive::new(BufReader::new(file))?;
+fn open_archive(file: File) -> Result<zip::ZipArchive<BufReader<File>>> {
+    let archive = zip::ZipArchive::new(BufReader::new(file))?;
     ensure!(
         (1..=MAX_FILES).contains(&archive.len()) && !archive.has_duplicate_names(),
         "Invalid ZIP entry count or duplicate entries"
     );
+    Ok(archive)
+}
+
+// Read the directory for the space estimate only. Import still checks the actual bytes.
+pub fn expanded_size(path: &Path) -> Result<u64> {
+    let size = regular(path)?.len();
+    ensure!((70..=MAX_BYTES).contains(&size), "Invalid package size");
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+    {
+        return Ok(size);
+    }
+    let archive = open_archive(File::open(path)?)?;
+    let mut total = 0;
+    for i in 0..archive.len() {
+        let bytes = archive.by_index_data(i)?.size();
+        ensure!(
+            (1..=MAX_BYTES).contains(&bytes) && bytes <= MAX_EXPANDED - total,
+            "Invalid expanded ZIP size"
+        );
+        total += bytes;
+    }
+    Ok(total)
+}
+
+fn extract(file: File, root: &Path) -> Result<Inventory> {
+    let mut archive = open_archive(file)?;
     archive.validate_header_consistency()?;
     let mut files = Inventory::new();
     let mut remaining = MAX_EXPANDED;

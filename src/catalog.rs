@@ -36,6 +36,20 @@ impl Product {
             "Crash" => "Open a Rusty Crash report exported as JSON",
             "Print" => "Review PDFs and images, or import one CSV for address labels",
             "Wave" => "Load an audio file for waveform editing",
+            "Origin" => "Review one picture to find its source or one folder to index",
+            "Chorus" => "Load local music into a playlist without starting a shared room",
+            "Jump" => "Review local folders or one Jump list before saving shortcuts",
+            "Cue" => "Import copies of up to 12 text or Markdown scripts",
+            "Crate" => "Review one JPEG, PNG or WebP photo or label image",
+            "Floorplan" => "Preview one room design before importing a separate copy",
+            "Chord" => "Review a Rusty Chord shortcut profile before importing it",
+            "Deck" => "Review up to eight documents or screenshots to create study cards",
+            "Books" => "Add EPUBs, PDFs and supported audio files to your reading library",
+            "Inbox" => "Review one JSONL notification feed before importing local posts",
+            "Island" => "Choose one file to copy, then review the destination before starting",
+            "Savepoint" => "Review up to eight separate game save folders for a profile",
+            "Studio" => "Open a stop-motion project or add JPEG, PNG or BMP frames",
+            "Scrub" => "Inspect images, Office documents and PDFs before making clean copies",
             _ => self.detail,
         }
     }
@@ -115,6 +129,37 @@ impl Product {
             "Patch" => "winget packages upgrade software updates",
             "Diagram" => "flowchart whiteboard architecture mind map connectors",
             "Cinema" => "video movies media playback subtitles playlist picture in picture pip",
+            "Extend" => "second screen monitor ipad android laptop wireless desktop display wifi",
+            "Origin" => "reverse image search picture cropped photo PDF slide presentation video",
+            "Chorus" => "synchronized sound multiroom speakers audio listening party wifi playlist",
+            "Jump" => "project favorites quick access file picker explorer shortcuts",
+            "Director" => {
+                "multi camera switcher live video production recording angles iphone android"
+            }
+            "Savepoint" => "game saves backup snapshot checkpoints recovery rollback players",
+            "Cue" => "teleprompter speech following voice scrolling presenter webcam",
+            "Forms" => "questionnaire survey poll feedback votes answers phone local",
+            "Crate" => "home inventory boxes storage search print QR labels pictures",
+            "Floorplan" => "room layout floor plan designer furniture dimensions measurements",
+            "Arcade" => "gamepad multiplayer joystick phone controller buttons wifi",
+            "Deck" => "flash cards spaced repetition study review learn memorize screenshot",
+            "Chord" => "keyboard shortcut keys hotkeys visual layout practice rustychord",
+            "Hearth" => {
+                "family household shared dashboard wallboard shopping groceries tablet reminders"
+            }
+            "Studio" => "animation stop motion frame camera onion skin film rustystudio",
+            "Glide" => "control multiple computers cursor keyboard mouse drag file transfer KVM",
+            "Island" => "floating activity capsule widget downloads music timers transfers calls",
+            "Cam" => "mobile camera iphone android wireless webcam mic microphone wifi",
+            "Translate" => "translation language on screen overlay OCR app image",
+            "Stitch" => "scrolling screenshot capture entire webpage conversation document long",
+            "Scrub" => "strip remove EXIF location GPS author metadata private information history",
+            "Expand" => "expand text expansion snippets abbreviations placeholders shortcuts",
+            "Inbox" => "Windows notification center history reminders snooze daily digest summary",
+            "Booth" => "event phone guest gallery slideshow wedding pictures QR upload",
+            "Books" => "ebook EPUB PDF reader audiobook library highlights read aloud speech",
+            "Spotlight" => "screen annotation magnify zoom highlight draw pointer presentation",
+            "Focus" => "distraction website app blocker timer productivity schedule",
             _ => "",
         }
     }
@@ -674,6 +719,168 @@ pub const APPS: &[Product] = &[
         "Cinema",
         "Play local media, playlists and subtitles",
         "Creative"
+    ),
+    app!(
+        "Extend",
+        "Extend",
+        "Use a tablet as an extra Windows display",
+        "Workspace"
+    ),
+    app!(
+        "Origin",
+        "Origin",
+        "Find the source of a screenshot or cropped image",
+        "Files"
+    ),
+    app!(
+        "Chorus",
+        "Chorus",
+        "Play music in sync on phones and PCs",
+        "Creative"
+    ),
+    app!(
+        "Jump",
+        "Jump",
+        "Switch folders in Open and Save dialogs",
+        "Workspace"
+    ),
+    app!(
+        "Director",
+        "Director",
+        "Switch and record live phone cameras",
+        "Creative"
+    ),
+    app!(
+        "Savepoint",
+        "Savepoint",
+        "Back up game saves and restore player profiles",
+        "Files"
+    ),
+    app!(
+        "Cue",
+        "Cue",
+        "Follow your script as you speak on camera",
+        "Creative"
+    ),
+    app!(
+        "Forms",
+        "Forms",
+        "Collect surveys and live polls with a QR code",
+        "Planning"
+    ),
+    app!(
+        "Crate",
+        "Crate",
+        "Find belongings with photos and QR labels",
+        "Planning"
+    ),
+    app!(
+        "Floorplan",
+        "Floorplan",
+        "Lay out rooms and furniture to scale",
+        "Planning"
+    ),
+    app!(
+        "Arcade",
+        "Arcade",
+        "Turn phones into multiplayer game controllers",
+        "Workspace"
+    ),
+    app!(
+        "Deck",
+        "Deck",
+        "Study documents and screenshots with flashcards",
+        "Planning"
+    ),
+    app!(
+        "Chord",
+        "Chord",
+        "Explore and practice keyboard shortcuts",
+        "Workspace"
+    ),
+    app!(
+        "Hearth",
+        "Hearth",
+        "Share a home calendar, chores and shopping lists",
+        "Planning"
+    ),
+    app!(
+        "Studio",
+        "Studio",
+        "Make stop-motion films one frame at a time",
+        "Creative"
+    ),
+    app!(
+        "Glide",
+        "Glide",
+        "Share one mouse and keyboard across PCs",
+        "Workspace"
+    ),
+    app!(
+        "Island",
+        "Island",
+        "Keep live activities in a floating widget",
+        "Workspace"
+    ),
+    app!(
+        "Cam",
+        "Cam",
+        "Use your phone as a webcam and microphone",
+        "Creative"
+    ),
+    app!(
+        "Translate",
+        "Translate",
+        "Translate text directly over a screen region",
+        "Writing"
+    ),
+    app!(
+        "Stitch",
+        "Stitch",
+        "Capture long pages as a single screenshot",
+        "Creative"
+    ),
+    app!(
+        "Scrub",
+        "Scrub",
+        "Remove private metadata from files before sharing",
+        "Files"
+    ),
+    app!(
+        "Expand",
+        "Expand",
+        "Turn typing shortcuts into reusable templates",
+        "Writing"
+    ),
+    app!(
+        "Inbox",
+        "Inbox",
+        "Search, group and snooze Windows notifications",
+        "Workspace"
+    ),
+    app!(
+        "Booth",
+        "Booth",
+        "Collect event photos in a shared live gallery",
+        "Creative"
+    ),
+    app!(
+        "Books",
+        "Books",
+        "Read EPUBs and PDFs and listen to audiobooks",
+        "Writing"
+    ),
+    app!(
+        "Spotlight",
+        "Spotlight",
+        "Draw, zoom and highlight during presentations",
+        "Creative"
+    ),
+    app!(
+        "Focus",
+        "Focus",
+        "Schedule distraction-free time for focused work",
+        "Planning"
     ),
 ];
 

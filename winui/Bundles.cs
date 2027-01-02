@@ -17,10 +17,22 @@ public sealed partial class MainWindow
         new("Windows essentials", "Preview, collect, compress and share everyday files.",
             ["Peek", "Fit", "Relay", "Shelf", "Unpack"]),
         SuperBundle,
+        new("Rusty Connect", "Use a phone or tablet with your computer, share files and control another PC.",
+            ["Relay", "Mirror", "Portal", "Extend", "Glide", "Cam"]),
+        new("Live production", "Switch cameras, follow a script, present and collect audience feedback.",
+            ["Director", "Cam", "Cue", "Spotlight", "Stage", "Forms"]),
+        new("Family and home", "Organize chores, belongings and rooms, and play music together.",
+            ["Hearth", "Crate", "Floorplan", "Chorus", "Booth"]),
+        new("Study and focus", "Read, translate, practice shortcuts and review flashcards without distractions.",
+            ["Books", "Translate", "Deck", "Chord", "Focus"]),
+        new("Game night", "Connect phone controllers, protect saves and share the action.",
+            ["Arcade", "Savepoint", "Replay", "Mirror"]),
+        new("Desktop shortcuts", "Reach project folders, type templates and catch up on notifications.",
+            ["Jump", "Expand", "Inbox", "Island"]),
         new("Developer toolkit", "Work in a terminal, manage repositories and monitor performance.",
             ["Terminal", "DevTools", "Fleet", "Pulse"]),
         new("Photo and video studio", "Pick the best shots, edit clips and clean up audio.",
-            ["Photos", "Canvas", "ImageConverter", "Cut", "Wave", "Frame"]),
+            ["Photos", "Canvas", "ImageConverter", "Cut", "Wave", "Frame", "Studio", "Origin"]),
         new("PC maintenance", "Find slowdowns, investigate crashes and free up storage.",
             ["Pulse", "Boot", "Crash", "SpeedTest", "Clear"]),
         new("Office productivity", "Plan the day, take notes and finish documents.",
@@ -42,7 +54,7 @@ public sealed partial class MainWindow
         new("Laptop essentials", "Check battery health, sleep activity and paired devices.",
             ["Battery", "Sleep", "Awake", "Bluetooth", "Dock"]),
         new("Screen capture", "Record a window, annotate screenshots and hide sensitive details.",
-            ["Replay", "Canvas", "Mask", "Lens", "Ghost"]),
+            ["Replay", "Canvas", "Mask", "Lens", "Ghost", "Stitch", "Scrub"]),
         new("Data and logs", "Explore spreadsheets, query SQLite and inspect logs.",
             ["Grid", "Query", "Bench", "LogViewer", "Diagram"])
     ];
@@ -172,10 +184,7 @@ public sealed partial class MainWindow
         {
             var words = filter.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             foreach (var (app, box) in choices)
-            {
-                var text = $"{app.Title} {app.Name} {app.Group} {app.Detail}";
-                box.Visibility = ShowIf(words.All(word => text.Contains(word, StringComparison.OrdinalIgnoreCase)));
-            }
+                box.Visibility = ShowIf(MatchesAppFilter(app, words));
             Update();
             if (!compact && list.IsLoaded) list.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
         }
