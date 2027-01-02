@@ -26,7 +26,9 @@ use windows_sys::Win32::{
 };
 
 mod bundle;
-pub use bundle::{external_version, footprint, previous, repair, repair_key, rollback, verify};
+pub use bundle::{
+    expanded_size, external_version, footprint, previous, repair, repair_key, rollback, verify,
+};
 
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
 

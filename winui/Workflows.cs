@@ -80,6 +80,13 @@ public sealed partial class MainWindow
         return box;
     }
 
+    private static bool MatchesAppFilter(Product app, string[] words)
+    {
+        if (words.Length == 0) return true;
+        string text = $"Rusty {app.Title} {app.Name} {app.Group} {app.Detail} {app.Handoff} {SetupNote(app)}";
+        return words.All(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
+    }
+
     private (StackPanel Filter, StackPanel List, Func<string[]> Selected) AppChoices(IEnumerable<Product> products, string[] selected, int limit)
     {
         var filter = new TextBox { PlaceholderText = "Search apps or categories" };
@@ -105,11 +112,10 @@ public sealed partial class MainWindow
         void Update()
         {
             int matches = 0, chosen = choices.Values.Count(b => b.IsChecked == true);
-            var query = filter.Text.Trim();
+            var words = filter.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             foreach (var (app, box) in choices)
             {
-                bool show = app.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                    app.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || app.Group.Contains(query, StringComparison.OrdinalIgnoreCase);
+                bool show = MatchesAppFilter(app, words);
                 box.Visibility = ShowIf(show);
                 box.IsEnabled = box.IsChecked == true || chosen < limit;
                 if (show) matches++;

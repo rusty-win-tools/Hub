@@ -52,7 +52,9 @@ try {
     cargo test @cargoArgs -q @testArgs
     cargo clippy @cargoArgs --all-targets -q -- -D warnings
 
+    # A normal build can leave a framework-dependent .deps.json in bin for the same RID.
     dotnet publish $project -c Release -r "win-$arch" --self-contained true -p:Platform=$platform `
+        "-p:OutputPath=$scratch\build\" `
         -p:WindowsAppSDKSelfContained=true -p:Version=$Version -p:DebugType=None -p:DebugSymbols=false -o $publish
     if ((Get-WinUIPayloadVersion $publish $arch) -cne $Version) { throw "Expected Hub $Version for $arch." }
     if ($native) {

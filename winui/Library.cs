@@ -37,7 +37,9 @@ public sealed partial class MainWindow
             var starters = Bundles.Where(b => b != SuperBundle && !BundleApps(b).Any(Hidden))
                 .OrderByDescending(b => BundleApps(b).Count(app => preferences.Interests.Contains(app.Group)))
                 .Take(3).Prepend(SuperBundle);
-            myApps.Children.Add(Stack(RustyUi.Section("Start with a bundle", SectionAction("All bundles", ShowBundlesAsync)),
+            myApps.Children.Add(Stack(RustyUi.Section("Start with a bundle", RustyUi.Toolbar(
+                    SectionAction("All bundles", ShowBundlesAsync),
+                    SectionAction("Install offline pack", ImportPackAsync, "\uE896"))),
                 RustyUi.Tiles(starters.Select(b => CollectionTile(b.Title, b.Names, () => ShowBundlesAsync(b))), 270, 2)));
             myApps.Children.Add(Fold("Already have a Rusty app?", Stack(
                 Note("Choose Refresh to find installed copies. For portable apps, find the app in Discover and open Installation & recovery."),
@@ -279,8 +281,29 @@ public sealed partial class MainWindow
         "ImageConverter" => "Choose this to change a picture’s format or dimensions.",
         "Pulse" => "Check what is using the CPU or memory when your PC feels slow.",
         "SpeedTest" => "Compare upload and download speeds, latency and network performance.",
+        "Extend" => "Choose this for extra desktop space. To show the same content on both screens, use Mirror.",
+        "Cam" => "Use a phone in place of a webcam. To style video from an existing camera, use Webcam.",
+        "Glide" => "Move a pointer between paired computers. To send just a file, use Relay.",
+        "Scrub" => "Remove hidden details from a copy. To cover visible text in a screenshot, use Mask.",
+        "Origin" => "Search your own collection for a matching image instead of guessing a filename.",
         "Relay" => "Choose Phone or browser and scan the QR code. Apple devices can share received files via AirDrop where supported. Your PC does not appear in AirDrop.",
         _ => app.Handoff
+    };
+
+    private static string? SetupNote(Product app) => app.Name switch
+    {
+        "Extend" => "A second desktop needs a compatible Virtual Display Driver (MttVDD). Extend does not install it.",
+        "Cam" => "Preview works on its own. Calls need OBS Virtual Camera for video and a virtual audio cable for the microphone.",
+        "Cue" => "Voice following needs microphone access and a Windows desktop speech language. Timed reading works without a microphone.",
+        "Deck" => "PDF pages and screenshots need a Windows OCR language. You can also use text or paste notes.",
+        "Jump" => "Works with standard Open and Save dialogs that expose an English Windows address bar. Enable the shortcut in Jump.",
+        "Books" => "Read-aloud needs an installed Windows voice. Books opens DRM-free files only.",
+        "Translate" => "Use Windows OCR to read text. Translation needs LibreTranslate with language models running on this PC.",
+        "Inbox" => "The ZIP and MSI support local feeds and history. Live Windows notifications require a registered MSIX and notification access.",
+        "Arcade" => "Keyboard controls work without a driver. Virtual gamepads need compatible ViGEmBus and ViGEmClient components.",
+        "Focus" => "Website blocking needs the included browser extension for Edge or Chrome. Keep Focus open for scheduled sessions.",
+        "Island" => "Call status needs a connected Call State provider or a live status file from your calling app.",
+        _ => null
     };
 
     private static StackPanel PrivacyCard(Product app)
@@ -289,15 +312,24 @@ public sealed partial class MainWindow
         {
             "SpeedTest" => "Internet for online tests; local network for LAN tests in supported versions.",
             "Relay" or "LocalNetworkChatter" or "Mirror" or "Portal" => "Uses your network for connected devices.",
+            "Chorus" or "Forms" or "Hearth" or "Arcade" or "Booth" or "Extend" or "Director" or "Cam" =>
+                "Start a room to connect browsers on a trusted local network. Keep its QR code private. Stop the room to revoke access.",
+            "Glide" => "Shares controls with a paired computer on your local network.",
             "Fetch" or "Reader" or "Radio" or "Patch" => "Online services are needed for remote content.",
-            "Fit" or "Peek" or "Delta" or "DevTools" or "FileCompressor" or "ImageConverter" or "Paper" or "Print" =>
+            "Fit" or "Peek" or "Delta" or "DevTools" or "FileCompressor" or "ImageConverter" or "Paper" or "Print" or
+                "Origin" or "Scrub" or "Savepoint" or "Books" or "Stitch" or "Studio" or "Jump" or "Cue" or
+                "Crate" or "Floorplan" or "Deck" or "Chord" =>
                 "Core file tasks work offline.",
             _ => "Network requirements depend on the selected feature. Check the app guide."
         };
-        return Stack(Note(connectivity), Hint(app.Name == "Pulse" ? "Can keep monitoring in the tray until you exit." :
+        var card = Stack(Note(connectivity), Hint(app.Name == "Pulse" ? "Can keep monitoring in the tray until you exit." :
             "Hub does not enable background activity or request elevation on this app’s behalf."),
             Hint("App settings stay on this PC. Package removal does not erase them. Review the app guide for data, permissions and background features."),
-            ActionButtonForGuide(app));
+            app.Preview?.Contains("-local.", StringComparison.Ordinal) == true
+                ? Hint("Local preview. Open the app and press Ctrl+Alt+J to search its offline guide.")
+                : ActionButtonForGuide(app));
+        if (SetupNote(app) is string setup) card.Children.Insert(0, Note(setup));
+        return card;
     }
 
     private static HyperlinkButton ActionButtonForGuide(Product app) => new()

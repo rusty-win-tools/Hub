@@ -683,6 +683,7 @@ public sealed partial class MainWindow
         var release = RustyUi.Cells(
             (RustyUi.Cell(profile.BetaUpdates ? "Beta channel" : "Stable release", muted: true), 1), (RustyUi.Cell(latest, numeric: true), 1));
         var sheet = Stack(Row(IconFor(app.Name, 56), name, RustyUi.Toolbar(pin, more)), Note(app.Detail));
+        if (!app.Available && SetupNote(app) is string setup) sheet.Children.Add(Hint(setup));
         if (app.Version != null || listing.Version != null) sheet.Children.Add(RustyUi.Inset(Stack(versions, release)));
         sheet.Spacing = 12;
         if (listing.Issue != null) sheet.Children.Add(Note(Friendly(listing.Issue)));
@@ -698,7 +699,11 @@ public sealed partial class MainWindow
                 Newer(app) ? "Review update…" : "Check for update",
                 () => ExclusiveAsync(() => ReviewOneAsync(app)), !app.Available, "\uE896"));
             if (!app.Available)
+            {
+                if (CanInstall(app))
+                    actions.Children.Add(ActionButton("From offline pack…", () => ImportPackAsync(app.Name)));
                 actions.Children.Add(ActionButton("Run once…", () => ExclusiveAsync(() => ReviewInstallAsync(app, "once"))));
+            }
             sheet.Children.Add(actions);
             if (app.Version != null && isolatedApps.Contains(app.Name))
                 sheet.Children.Add(Hint("Uses a separate app profile when opened from Hub."));

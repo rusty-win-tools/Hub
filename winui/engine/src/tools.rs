@@ -20,6 +20,9 @@ pub(super) fn examples() -> Vec<Value> {
         ("PDF", &["report.pdf"]),
         ("Photo", &["photo.jpg"]),
         ("Two folders", &["left", "right"]),
+        ("Jump folder list", &["work.jump"]),
+        ("Shortcut profile", &["editor.rustychord"]),
+        ("Room design", &["office.floorplan"]),
         ("Video and subtitles", &["clip.mp4", "subtitles.srt"]),
         ("ZIP archive", &["files.zip"]),
         ("Spreadsheet", &["sales.csv"]),
@@ -29,6 +32,11 @@ pub(super) fn examples() -> Vec<Value> {
         ("Subtitles", &["subtitles.srt"]),
         ("Recording", &["replay.avi"]),
         ("Audio", &["audio.wav"]),
+        ("Playlist", &["track1.mp3", "track2.flac"]),
+        ("Book and audiobook", &["book.epub", "narration.m4b"]),
+        ("Notification feed", &["notifications.jsonl"]),
+        ("Office and PDF", &["slides.pptx", "report.pdf"]),
+        ("Animation frames", &["scene1.png", "scene2.jpg"]),
         ("Markdown", &["notes.md"]),
         ("JSON report", &["report.json"]),
         ("Calendar", &["event.ics"]),
@@ -354,8 +362,34 @@ mod tests {
         assert!(accepts("PDF", "Fit") && accepts("PDF", "Paper"));
         assert!(!accepts("Photo", "Paper"));
         assert!(accepts("Two folders", "Delta") && !accepts("Folder", "Delta"));
+        assert!(accepts("Two folders", "Jump") && accepts("Jump folder list", "Jump"));
+        assert!(!handoff::sample_targets(&["Projects", "work.jump"]).contains(&"Jump"));
+        assert!(accepts("Photo", "Crate") && !accepts("Animation frames", "Crate"));
+        assert!(!handoff::sample_targets(&["scan.bmp"]).contains(&"Crate"));
+        assert!(accepts("Shortcut profile", "Chord") && !accepts("JSON report", "Chord"));
+        assert!(!handoff::sample_targets(&["a.rustychord", "b.rustychord"]).contains(&"Chord"));
+        assert!(accepts("Room design", "Floorplan") && !accepts("Diagram", "Floorplan"));
+        assert!(accepts("Markdown", "Cue") && !accepts("PDF", "Cue"));
+        assert!(handoff::sample_targets(&["script.txt"; 12]).contains(&"Cue"));
+        assert!(!handoff::sample_targets(&["script.txt"; 13]).contains(&"Cue"));
+        assert!(accepts("Office and PDF", "Deck") && !accepts("Book and audiobook", "Deck"));
         assert!(accepts("Video and subtitles", "Cut") && !accepts("Video and subtitles", "Fit"));
         assert!(accepts("Calendar", "Agenda"));
+        assert!(accepts("Playlist", "Chorus") && !accepts("Video", "Chorus"));
+        assert!(accepts("Book and audiobook", "Books") && !accepts("Office and PDF", "Books"));
+        assert!(accepts("Notification feed", "Inbox") && !accepts("JSON report", "Inbox"));
+        assert!(!handoff::sample_targets(&["one.jsonl", "two.jsonl"]).contains(&"Inbox"));
+        assert!(accepts("PDF", "Island") && !accepts("Folder", "Island"));
+        assert!(!accepts("Animation frames", "Island"));
+        assert!(accepts("Photo", "Origin") && !accepts("Animation frames", "Origin"));
+        assert!(accepts("Animation frames", "Studio") && !accepts("Office and PDF", "Studio"));
+        assert!(accepts("Office and PDF", "Scrub") && !accepts("Playlist", "Scrub"));
+        assert!(accepts("Two folders", "Savepoint") && !accepts("Photo", "Savepoint"));
+        assert!(
+            !handoff::sample_targets(&[r"Game\Saves", r"game\saves\Profile"])
+                .contains(&"Savepoint")
+        );
+        assert!(!handoff::sample_targets(&["shot.png", "song.wav"]).contains(&"Scrub"));
     }
 
     #[test]
@@ -366,6 +400,10 @@ mod tests {
         let image = routes(json!({"output":"resize","count":1}))?;
         let photos = routes(json!({"output":"jpeg","count":3}))?;
         let archived = routes(json!({"output":"zip","count":3}))?;
+        for count in [8, 9] {
+            let batch = routes(json!({"output":"resize","count":count}))?;
+            assert_eq!(batch.iter().any(|id| id == "Deck"), count == 8);
+        }
         assert!(image.iter().any(|id| id == "Mask"));
         assert!(!photos.iter().any(|id| id == "Mask" || id == "Unpack"));
         assert!(photos.iter().any(|id| id == "ImageConverter"));

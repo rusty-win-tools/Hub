@@ -13,6 +13,12 @@ public sealed partial class MainWindow
 
     private PlannedDownload? PendingPlan(Product app) => profile.Pending.Find(p => p.Name == app.Name);
 
+    private static long? AvailableSpace(string location)
+    {
+        try { return new DriveInfo(Path.GetPathRoot(location) ?? location).AvailableFreeSpace; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     private sealed class InstallPlan
     {
         private readonly CheckBox later = new() { Content = "Schedule for later" };
@@ -30,8 +36,7 @@ public sealed partial class MainWindow
             var largest = offers.Max(o => o.Size);
             // One staging copy at a time; the expanded size isn't known until the ZIP is verified.
             long estimate = pack ? download : download * 3 + largest * 2;
-            try { available = new DriveInfo(Path.GetPathRoot(location) ?? location).AvailableFreeSpace; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            available = AvailableSpace(location);
             var free = available is long bytes ? SizeOf(bytes) : "Unknown";
             var duration = Hint("");
             var speed = new Slider { Minimum = 5, Maximum = 500, StepFrequency = 5, Value = 50 };

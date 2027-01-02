@@ -116,6 +116,20 @@ pub fn route(name: &str, selection: &[&Item]) -> Option<Route> {
                 .iter()
                 .all(|item| item.folder || item.has_extension(extensions))
     };
+    let separate_folders = |max| {
+        if n > max || folders != n || !named() {
+            return false;
+        }
+        let paths: Vec<_> = selection
+            .iter()
+            .map(|item| PathBuf::from(item.path.to_string_lossy().to_lowercase()))
+            .collect();
+        paths.iter().enumerate().all(|(index, path)| {
+            !paths[..index]
+                .iter()
+                .any(|other| path.starts_with(other) || other.starts_with(path))
+        })
+    };
     let picture = "jpg jpeg png bmp webp";
     let video = "mp4 mov m4v avi wmv mkv webm";
     let text = "txt md markdown mkd mdown";
@@ -141,16 +155,25 @@ pub fn route(name: &str, selection: &[&Item]) -> Option<Route> {
         }
         "Replay" if n == 1 && all("avi") => Some(native_drop),
         "Commander" => Some(native_drop),
-        "Sync" if n <= 2 && folders == n && named() => {
-            if n == 2 {
-                let left = PathBuf::from(selection[0].path.to_string_lossy().to_lowercase());
-                let right = PathBuf::from(selection[1].path.to_string_lossy().to_lowercase());
-                if left.starts_with(&right) || right.starts_with(&left) {
-                    return None;
-                }
-            }
+        "Sync" if separate_folders(2) => Some(native_drop),
+        "Jump" if folders == n || n == 1 && all("jump") => Some(native_drop),
+        "Savepoint" if separate_folders(8) => Some(native_drop),
+        "Origin" if n == 1 && with_folders("jpg jpeg jfif png webp bmp gif tif tiff") => {
             Some(native_drop)
         }
+        "Chorus" if all("mp3 wav flac m4a ogg") => Some(native_drop),
+        "Cue" if n <= 12 && all("txt md markdown") => Some(native_drop),
+        "Crate" if n == 1 && all("jpg jpeg png webp") => Some(native_drop),
+        "Floorplan" if n == 1 && all("floorplan") => Some(native_drop),
+        "Chord" if n == 1 && all("rustychord") => Some(native_drop),
+        "Deck" if n <= 8 && all("txt md markdown tsv docx pptx pdf png jpg jpeg bmp") => {
+            Some(native_drop)
+        }
+        "Books" if all("epub pdf mp3 m4b m4a wav flac") => Some(native_drop),
+        "Inbox" if n == 1 && all("jsonl") => Some(native_drop),
+        "Island" if n == 1 && files => Some(native_drop),
+        "Studio" if all("jpg jpeg png bmp") || n == 1 && all("rustystudio") => Some(native_drop),
+        "Scrub" if all("jpg jpeg png webp docx xlsx pptx pdf") => Some(native_drop),
         "Fleet" if folders == n && named() => Some(native_drop),
         "Fetch" if all("txt url") => Some(native_drop),
         "Crash" if n == 1 && all("json") => Some(native_drop),

@@ -56,6 +56,66 @@ pub(super) fn search(query: &str, handoff: bool) -> Vec<&'static str> {
         "Fit"
     } else if has("slow sluggish lagging") && !has("internet wifi network") {
         "Pulse"
+    } else if has("extend extended second extra") && has("screen monitor display desktop") {
+        "Extend"
+    } else if has("phone phones iphone ipad android mobile")
+        && has("gamepad gamepads controller controllers joystick")
+    {
+        "Arcade"
+    } else if has("multiple switch record multicam live") && has("cameras angles multicam") {
+        "Director"
+    } else if has("phone iphone android mobile") && has("camera webcam mic microphone") {
+        "Cam"
+    } else if has("keyboard hotkeys") && has("shortcut shortcuts practice learn") {
+        "Chord"
+    } else if has("share control one same")
+        && has("mouse keyboard cursor")
+        && (has("computers pcs devices") || has("mouse") && has("keyboard"))
+    {
+        "Glide"
+    } else if has("reverse source original") && has("image photo picture screenshot slide") {
+        "Origin"
+    } else if has("remove strip clear erase") && has("metadata gps exif author") {
+        "Scrub"
+    } else if has("scrolling long entire full") && has("screenshot capture page webpage") {
+        "Stitch"
+    } else if has("translate translation") && has("screen image text region") {
+        "Translate"
+    } else if has("save saves progress") && has("game games gaming") {
+        "Savepoint"
+    } else if has("party together sync synchronized rooms") && has("music speakers audio") {
+        "Chorus"
+    } else if has("guest guests wedding event") && has("photo photos pictures gallery") {
+        "Booth"
+    } else if has("block distracting distractions") && has("sites apps websites distractions") {
+        "Focus"
+    } else if has("folder folders directory directories") && has("dialog dialogs picker save jump")
+    {
+        "Jump"
+    } else if has("teleprompter") || has("voice speech") && has("follow script scroll") {
+        "Cue"
+    } else if has("poll polls survey surveys") && has("qr build create live share local") {
+        "Forms"
+    } else if has("inventory belongings boxes") && has("labels qr print photos organize") {
+        "Crate"
+    } else if has("furniture desk bedroom rooms") && has("plan arrange design layout measure") {
+        "Floorplan"
+    } else if has("flashcards") || has("spaced") && has("repetition") {
+        "Deck"
+    } else if has("chores groceries shopping reminders") && has("family tablet dashboard home") {
+        "Hearth"
+    } else if has("stop") && has("motion") || has("onion") && has("skin") {
+        "Studio"
+    } else if has("widget island") && has("floating music calls timer timers downloads") {
+        "Island"
+    } else if has("text typing snippets") && has("shortcut shortcuts expand expansion templates") {
+        "Expand"
+    } else if has("notifications notification") && has("snooze group digest summary search") {
+        "Inbox"
+    } else if has("epub ebook audiobook audiobooks") && has("read listen aloud library") {
+        "Books"
+    } else if has("draw highlight annotate zoom magnify") && has("screen presentation presenting") {
+        "Spotlight"
     } else if has("airdrop")
         || has("send share transfer")
             && has("files file device devices pc computer phone iphone ipad android mac browser")
@@ -75,10 +135,16 @@ pub(super) fn search(query: &str, handoff: bool) -> Vec<&'static str> {
         ""
     };
     let simplified = terms.join(" ");
+    let requested = words.trim();
+    let unbranded = requested
+        .strip_prefix("rusty ")
+        .unwrap_or(requested)
+        .trim_start();
     let mut found = Vec::new();
     for &app in APPS {
-        let exact = app.name.eq_ignore_ascii_case(words.trim())
-            || app.title.eq_ignore_ascii_case(words.trim());
+        let exact = app.name.eq_ignore_ascii_case(unbranded)
+            || app.title.eq_ignore_ascii_case(unbranded)
+            || app.title.eq_ignore_ascii_case(requested);
         let matches = if handoff {
             app.handoff_matches(&simplified)
         } else {
@@ -293,6 +359,35 @@ mod tests {
             ("send photos to my iPhone", "Relay"),
             ("AirDrop alternative", "Relay"),
             ("share with Android", "Relay"),
+            ("Use my iPad as a second monitor", "Extend"),
+            ("Use my phone as a webcam", "Cam"),
+            ("Switch between phone cameras", "Director"),
+            ("Share a mouse and keyboard between PCs", "Glide"),
+            ("Phone game controller", "Arcade"),
+            ("Find the original screenshot", "Origin"),
+            ("Remove GPS from photos", "Scrub"),
+            ("Scrolling screenshot", "Stitch"),
+            ("Translate text on my screen", "Translate"),
+            ("Rusty Translate", "Translate"),
+            ("Back up my game saves", "Savepoint"),
+            ("Play music together", "Chorus"),
+            ("Share photos with wedding guests", "Booth"),
+            ("Block distracting websites", "Focus"),
+            ("Jump to a folder in Save As", "Jump"),
+            ("Follow my voice while I present", "Cue"),
+            ("Build a QR poll", "Forms"),
+            ("Print QR labels for my boxes", "Crate"),
+            ("Arrange my bedroom furniture", "Floorplan"),
+            ("Turn my notes into flashcards", "Deck"),
+            ("Share my keyboard shortcuts", "Chord"),
+            ("Share my keyboard with two PCs", "Glide"),
+            ("Show chores on a tablet", "Hearth"),
+            ("Make a stop motion movie", "Studio"),
+            ("Floating music widget", "Island"),
+            ("Create a text shortcut", "Expand"),
+            ("Snooze Windows notifications", "Inbox"),
+            ("Read an EPUB aloud", "Books"),
+            ("Draw on my screen", "Spotlight"),
             ("test my Wi-Fi", "SpeedTest"),
             ("compare two folders", "Delta"),
             ("file compressor", "FileCompressor"),

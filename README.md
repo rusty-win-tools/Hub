@@ -8,7 +8,7 @@
 <p align="center"><a href="#windows-downloads">Install Hub</a> &middot; <a href="#find-and-install-apps">Install apps</a> &middot; <a href="#tools-and-workflows">Tools</a> &middot; <a href="#work-across-apps">Open With</a> &middot; <a href="#microsoft-store-edition">Microsoft Store</a> &middot; <a href="#build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Hub/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Search for a task, drop files to find an app that can open them, or use a
-built-in tool without installing anything. Rusty Hub brings 113 companion
+built-in tool without installing anything. Rusty Hub brings 140 companion
 apps together in one Windows library. The catalog, search and examples work
 offline. Automatic updates are optional.
 
@@ -32,7 +32,9 @@ Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win
 ## Home and Mini Hub
 
 On **Home**, press **Ctrl+F** and try `compare folders`, `reduce PDF size`
-or `test my Wi-Fi`. Use the arrow keys and **Enter** to open a result.
+or `test my Wi-Fi`. Try `use my phone as a webcam` for Cam, `second
+monitor` for Extend or `scrolling screenshot` for Stitch. Use the arrow
+keys and **Enter** to open a result.
 Choose the information icon beside an app to see details without starting
 an installation. **Show in Discover** lists all matching apps. Use the
 **Back** button or **Alt+Left** to return to your search.
@@ -76,8 +78,9 @@ access to `rusty-win-tools`. Hub uses the CLI's sign-in and stores no token.
 ### App bundles
 
 Choose **App bundles** on Home or in Discover. Pick a collection such as
-**Files and backup**, **Home network**, **Meetings and presentations** or
-**Writing and research**. You can also search for a bundle by name on Home.
+**Rusty Connect**, **Live production**, **Study and focus**, **Family and home**,
+**Game night** or **Desktop shortcuts**. You can also search for a bundle
+by name on Home. A catalog entry can precede its first published release.
 
 **Super Bundle** includes every app in Hub's catalog. When a Hub update adds
 apps, reopen Super Bundle to see them. Nothing installs automatically.
@@ -151,8 +154,17 @@ it and verifies the complete package before installation.
 **Update history** searches the last 500 installation changes on this PC.
 **What's new** loads recent public releases from GitHub. Use **Offline
 packs** to save several Windows packages to a separate folder, then choose
-**Install from a folder** on a PC with the same architecture. Keep the app
-subfolders and checksums together. Only import packs you trust.
+**Install from a folder** on a PC with the same architecture. You can also
+choose **Install offline pack** in an empty **My Apps** library. To review
+only one missing app, use **Discover > From offline pack** on its page. Pick the
+folder containing the app subfolders, not an individual ZIP. Use **Clear all**,
+filter by task, and **Select shown** or tick individual apps. Totals include
+selections outside the filter. Hub estimates space on the library drive using
+unpacked sizes and the temporary package needed during each install. If space
+is tight, select fewer apps. On Stable, preview versions start
+unchecked. Selecting one does not change your usual update channel.
+Keep each app's ZIP, checksums
+and version file together. Only import packs you trust.
 
 **Settings > Updates > Automatic updates** is off by default. When enabled, Hub checks
 public releases now, at startup and every six hours while open. It waits for
@@ -219,6 +231,23 @@ For example, open a set of images in **Canvas** for product shots, a video
 and one caption file in **Cut**, or a folder of invoices in **Recipes**.
 The receiving app checks the contents. Opening files in **Relay** prepares
 a transfer without sending anything. Clearing the list never deletes originals.
+
+Choose one picture for **Origin** to look for a source, or one folder
+to review for indexing. Send MP3, WAV, FLAC, M4A or Ogg tracks to **Chorus**
+without starting a room. **Studio** accepts a `.rustystudio` project or
+JPEG, PNG and BMP frames. **Scrub** queues supported images, Office files
+and PDFs for inspection without changing originals. **Savepoint** accepts
+up to eight separate, non-nested game save folders per profile.
+
+Send a mix of EPUB, PDF, MP3, M4B, M4A, WAV or FLAC files to **Books**.
+**Inbox** accepts one `.jsonl` notification feed for review. Choose a
+single file for **Island** to prepare a copy without starting the transfer.
+**Jump** reviews folders or one `.jump` list. **Deck** accepts up to eight
+text, Markdown, TSV, DOCX, PPTX, PDF, PNG, JPEG or BMP files in one batch.
+**Crate** accepts one JPEG, PNG or WebP photo or label image. **Chord**
+reviews a single `.rustychord` shortcut profile before importing it.
+Send up to 12 TXT, MD or Markdown scripts to **Cue**, or open one
+`.floorplan` room design in **Floorplan** to preview and import a copy.
 
 Send local folders to **Rewind** to review them before adding them, or one
 project folder or modern Office, HTML or Markdown document to **Preflight**.
